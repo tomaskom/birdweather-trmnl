@@ -26,8 +26,8 @@ Open `http://localhost:3010` to compare all **6 views** side-by-side in **Web Co
 
 - **Min Confidence Dial (`50%–95%`)**: Filters detections directly via BirdWeather GraphQL `confidenceGte` (with `probabilityGte: 0.0`) to weed out BirdNET false positives without hiding true rarities.
 - **48-Week Probability & Yard Rarity Ladder**:
-  - **`★ LIFER`** — Not on your personal life list (when `ME_API_URL` + `ME_API_TOKEN` are configured).
-  - **`★ YARD 1ST`** — First time ever heard on your PUC (compared against all-time station history).
+  - **`LIFER`** (`POTENTIAL LIFER` on featured plates) — Not on your personal life list (when `ME_API_URL` + `ME_API_TOKEN` are configured).
+  - **`YARD 1ST`** — First time ever heard on your PUC (compared against all-time station history).
   - **`RARE`** — Weekly eBird/BirdNET probability `< 5%` for your location & week of year (or historically scarce in your yard).
   - **`UNCOMMON`** — Weekly probability `5%–15%`.
 - **Annual Cast Selector**: Switch 12-month views between **Balanced Mix**, **Seasonal & Migrants** (surfaces short-season coastal migrants like *Rufous Hummingbird*, *Black-headed Grosbeak*, *Pacific-slope Flycatcher*), and **Top by Annual Volume**.
@@ -63,11 +63,13 @@ npm test
 
 ---
 
-## Deployment (Railway)
+## Deployment (Railway + Cloudflare DNS)
 
-1. Connect `tomaskom/birdweather-trmnl` (`main`) on Railway (`railway.toml` configures `/health`).
-2. Mount a Railway Volume at `/data` and set:
-   - `DATA_DIR=/data`
-   - `ME_API_URL=https://me.michellestuff.com` *(optional, for personal `LIFER` badges)*
-   - `ME_API_TOKEN=<ME_BIRDING_READ_TOKEN>` *(read-only `birding:read` token from `me-api`)*
-3. Do not hard-code `PORT` on Railway (it injects `PORT` automatically).
+- **Live URL:** `https://birdweather.michellestuff.com` (auto-deploys from `tomaskom/birdweather-trmnl` `main`; `railway.toml` configures `/health`).
+- **Configured Stations:** `#7795` (*DeLaveaga*, active PUC) and `#31818` (*Bella Rose*, Bat Edition PUC).
+- **DNS:** Managed on Cloudflare (`michellestuff.com`) using DNS-only (grey cloud) `CNAME` + `_railway-verify` `TXT` so Railway terminates TLS directly.
+- **Persistent Volume & Env Vars:**
+  - Mount a Railway Volume at `/data` and set `DATA_DIR=/data`.
+  - `ME_API_URL=https://me.michellestuff.com` *(optional, for personal `LIFER` badges)*.
+  - `ME_API_TOKEN=<ME_BIRDING_READ_TOKEN>` *(read-only `birding:read` token from `me-api`)*.
+  - Do not hard-code `PORT` on Railway (it injects `PORT` automatically).

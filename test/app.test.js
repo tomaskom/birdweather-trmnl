@@ -343,3 +343,26 @@ test('Express routes serve profiles, PNGs, TRMNL Redirect JSON, and BYOS display
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('bundled fonts exist in assets/fonts and register with @napi-rs/canvas', () => {
+  const { GlobalFonts } = require('@napi-rs/canvas');
+  const { registerFonts } = require('../src/renderers/common');
+  const fontsDir = path.join(__dirname, '..', 'assets', 'fonts');
+  const expectedFiles = [
+    'LiberationSans-Regular.ttf',
+    'LiberationSans-Bold.ttf',
+    'LiberationSerif-Regular.ttf',
+    'LiberationSerif-Bold.ttf',
+    'LiberationSerif-Italic.ttf',
+    'LiberationMono-Regular.ttf',
+    'LiberationMono-Bold.ttf',
+  ];
+  for (const file of expectedFiles) {
+    assert.ok(fs.existsSync(path.join(fontsDir, file)), `missing bundled font ${file}`);
+  }
+  registerFonts();
+  const families = new Set(GlobalFonts.families.map((f) => f.family));
+  for (const family of ['BWSans', 'BWSansBold', 'BWSerif', 'BWSerifBold', 'BWSerifItalic', 'BWMono', 'BWMonoBold']) {
+    assert.ok(families.has(family), `font family ${family} not registered`);
+  }
+});

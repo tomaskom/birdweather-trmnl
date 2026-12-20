@@ -14,13 +14,12 @@ function registerFonts() {
   if (fontsRegistered) return;
   fontsRegistered = true;
 
-  const projectFonts = path.join(__dirname, '..', 'assets', 'fonts');
-  const rareBirdsFonts = path.join(__dirname, '..', '..', 'rare-birds-trmnl', 'assets', 'fonts');
+  const projectFonts = path.join(__dirname, '..', '..', 'assets', 'fonts');
 
   const candidates = [
     // Sans
-    { family: 'BWSans', paths: [path.join(projectFonts, 'NotoSans-Regular.ttf'), path.join(rareBirdsFonts, 'NotoSans-Regular.ttf'), '/usr/share/fonts/liberation/LiberationSans-Regular.ttf'] },
-    { family: 'BWSansBold', paths: [path.join(projectFonts, 'NotoSans-Bold.ttf'), path.join(rareBirdsFonts, 'NotoSans-Bold.ttf'), '/usr/share/fonts/liberation/LiberationSans-Bold.ttf'] },
+    { family: 'BWSans', paths: [path.join(projectFonts, 'LiberationSans-Regular.ttf'), path.join(projectFonts, 'NotoSans-Regular.ttf'), '/usr/share/fonts/liberation/LiberationSans-Regular.ttf'] },
+    { family: 'BWSansBold', paths: [path.join(projectFonts, 'LiberationSans-Bold.ttf'), path.join(projectFonts, 'NotoSans-Bold.ttf'), '/usr/share/fonts/liberation/LiberationSans-Bold.ttf'] },
     // Serif (for naturalist editorial headers & Latin binomials)
     { family: 'BWSerif', paths: [path.join(projectFonts, 'LiberationSerif-Regular.ttf'), '/usr/share/fonts/liberation/LiberationSerif-Regular.ttf'] },
     { family: 'BWSerifBold', paths: [path.join(projectFonts, 'LiberationSerif-Bold.ttf'), '/usr/share/fonts/liberation/LiberationSerif-Bold.ttf'] },
@@ -30,17 +29,24 @@ function registerFonts() {
     { family: 'BWMonoBold', paths: [path.join(projectFonts, 'LiberationMono-Bold.ttf'), '/usr/share/fonts/liberation/LiberationMono-Bold.ttf'] },
   ];
 
+  const missing = [];
   for (const c of candidates) {
+    let loaded = false;
     for (const p of c.paths) {
       if (fs.existsSync(p)) {
         try {
           GlobalFonts.registerFromPath(p, c.family);
+          loaded = true;
           break;
         } catch {
           // try next candidate
         }
       }
     }
+    if (!loaded) missing.push(c.family);
+  }
+  if (missing.length) {
+    console.warn(`[birdweather-trmnl] Warning: missing font families: ${missing.join(', ')}`);
   }
 }
 

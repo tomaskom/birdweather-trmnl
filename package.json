@@ -1,0 +1,19 @@
+{
+  "name": "birdweather-trmnl",
+  "version": "1.0.0",
+  "description": "BirdWeather 24h acoustic soundscape visualizations, web visual workbench, and TRMNL X (1872x1404 4-bit grayscale) renderer",
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=20.0.0"
+  },
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@napi-rs/canvas": "^0.1.78",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2"
+  }
+}

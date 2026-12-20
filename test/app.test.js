@@ -1,0 +1,345 @@
+'use strict';
+
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('fs');
+const os = require('os');
+const path = require('path');
+
+const { encode4BitGrayscalePng, quantize4Bit } = require('../src/png4bit');
+const { computeSolarTimes, formatDecimalHour } = require('../src/solar');
+const { Store, normalizeStationIds, extractStationId } = require('../src/store');
+const { buildSnapshotFromGraphql, buildAnnualSnapshotFromGraphql, selectAnnualSpecies, applyYardModeToSnapshot, isBatSpecies } = require('../src/birdweather');
+const { buildCompactLifeListIndex } = require('../src/meApi');
+const { renderSnapshotToPng, WIDTH, HEIGHT } = require('../src/renderers');
+const { createApp } = require('../src/server');
+
+function makeSampleRawGraphql() {
+  return {
+    st_0: {
+      id: '7795',
+      name: 'DeLaveaga',
+      location: 'Santa Cruz, CA',
+      type: 'puc',
+      edition: 'standard',
+      timezone: 'America/Los_Angeles',
+      earliestDetectionAt: '2024-09-24T13:52:19-07:00',
+      latestDetectionAt: new Date().toISOString(),
+      coords: { lat: 36.993, lon: -122.0066 },
+      sensors: {
+        environment: {
+          timestamp: new Date().toISOString(),
+          temperature: 18.5,
+          humidity: 55,
+          barometricPressure: 1028,
+          aqi: 32,
+          eco2: 500,
+          voc: 0.12,
+          soundPressureLevel: 48.2,
+        },
+        light: { timestamp: new Date().toISOString(), clear: 1900 },
+      },
+    },
+    counts: { detections: 245, species: 5 },
+    allTimeCounts: { detections: 500000, species: 191 },
+    topSpecies: [
+      {
+        count: 140,
+        speciesId: '305',
+        species: { id: '305', commonName: 'Chestnut-backed Chickadee', scientificName: 'Poecile rufescens', classification: 'avian', color: '#f8319e', alpha: 'CBCH' },
+      },
+      {
+        count: 80,
+        speciesId: '414',
+        species: { id: '414', commonName: "Anna's Hummingbird", scientificName: 'Calypte anna', classification: 'avian', color: '#ffa449', alpha: 'ANHU' },
+      },
+      {
+        count: 20,
+        speciesId: '9999',
+        species: { id: '9999', commonName: 'Mexican Free-tailed Bat', scientificName: 'Tadarida brasiliensis', classification: 'bat', color: '#5544aa', alpha: 'TABR' },
+      },
+      {
+        count: 3,
+        speciesId: '100',
+        species: { id: '100', commonName: 'Canada Goose', scientificName: 'Branta canadensis', classification: 'avian', color: '#bc0071', alpha: 'CANG' },
+      },
+      {
+        count: 2,
+        speciesId: '777',
+        species: { id: '777', commonName: 'Varied Thrush', scientificName: 'Ixoreus naevius', classification: 'avian', color: '#cc6622', alpha: 'VATH' },
+      },
+    ],
+    monthSpecies: [
+      { count: 2500, speciesId: '305' },
+      { count: 1200, speciesId: '414' },
+      { count: 40, speciesId: '9999' },
+      { count: 12, speciesId: '100' },
+      { count: 2, speciesId: '777' },
+    ],
+    allTimeSpecies: [
+      { count: 120000, speciesId: '305' },
+      { count: 80000, speciesId: '414' },
+      { count: 400, speciesId: '9999' },
+      { count: 95, speciesId: '100' },
+      { count: 2, speciesId: '777' }, // First time ever heard on station! (Yard Lifer)
+    ],
+    timeOfDayDetectionCounts: [
+      { speciesId: '305', species: { id: '305', commonName: 'Chestnut-backed Chickadee', classification: 'avian' }, bins: [{ key: 7.5, count: 60 }, { key: 8, count: 50 }, { key: 9.5, count: 30 }] },
+      { speciesId: '414', species: { id: '414', commonName: "Anna's Hummingbird", classification: 'avian' }, bins: [{ key: 8.5, count: 35 }, { key: 12, count: 25 }, { key: 16, count: 20 }] },
+      { speciesId: '9999', species: { id: '9999', commonName: 'Mexican Free-tailed Bat', classification: 'bat' }, bins: [{ key: 20.5, count: 12 }, { key: 21, count: 8 }] },
+      { speciesId: '100', species: { id: '100', commonName: 'Canada Goose', classification: 'avian' }, bins: [{ key: 1, count: 3 }] },
+      { speciesId: '777', species: { id: '777', commonName: 'Varied Thrush', classification: 'avian' }, bins: [{ key: 7, count: 2 }] },
+    ],
+    detections: {
+      nodes: [
+        { id: '1', timestamp: new Date().toISOString(), confidence: 0.91, certainty: 'almost_certain', species: { id: '305', commonName: 'Chestnut-backed Chickadee', classification: 'avian' } },
+        { id: '2', timestamp: new Date().toISOString(), confidence: 0.84, certainty: 'almost_certain', species: { id: '9999', commonName: 'Mexican Free-tailed Bat', classification: 'bat' } },
+      ],
+    },
+  };
+}
+
+test('quantize4Bit maps [0..255] cleanly to 16 grayscale levels [0..15]', () => {
+  assert.equal(quantize4Bit(0), 0);
+  assert.equal(quantize4Bit(255), 15);
+  assert.equal(quantize4Bit(128), 8);
+});
+
+test('encode4BitGrayscalePng produces valid 4-bit grayscale PNG (colorType=0, bitDepth=4) with selective dithering', () => {
+  const w = 32;
+  const h = 16;
+  const rgba = Buffer.alloc(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    const v = Math.floor((i / (w * h)) * 255);
+    rgba[i * 4] = v;
+    rgba[i * 4 + 1] = v;
+    rgba[i * 4 + 2] = v;
+    rgba[i * 4 + 3] = 255;
+  }
+  const png = encode4BitGrayscalePng(rgba, w, h, { ditherRegions: [{ x: 4, y: 2, w: 12, h: 10 }] });
+  assert.deepEqual(png.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  assert.equal(png.readUInt32BE(16), w);
+  assert.equal(png.readUInt32BE(20), h);
+  assert.equal(png[24], 4);
+  assert.equal(png[25], 0);
+});
+
+test('computeSolarTimes returns realistic Santa Cruz winter sunrise & sunset', () => {
+  const dec19 = new Date('2026-12-19T18:00:00Z');
+  const solar = computeSolarTimes(36.993, -122.0066, dec19, 'America/Los_Angeles');
+  assert.ok(solar.sunrise > 6.8 && solar.sunrise < 7.6, `Unexpected sunrise: ${solar.sunrise}`);
+  assert.ok(solar.sunset > 16.5 && solar.sunset < 17.3, `Unexpected sunset: ${solar.sunset}`);
+  assert.ok(solar.civilDawn < solar.sunrise);
+  assert.ok(solar.civilDusk > solar.sunset);
+  assert.equal(formatDecimalHour(7.25), '7:15a');
+  assert.equal(formatDecimalHour(17.5), '5:30p');
+});
+
+test('extractStationId & normalizeStationIds accept URLs, #hashes, and CSV lists', () => {
+  assert.equal(extractStationId('https://app.birdweather.com/stations/7795'), '7795');
+  assert.equal(extractStationId('#31818'), '31818');
+  assert.deepEqual(normalizeStationIds('7795, #31818, https://app.birdweather.com/stations/7795'), ['7795', '31818']);
+});
+
+test('buildSnapshotFromGraphql detects Yard Lifers, Yard Rare, bats, and 48 half-hour bins', () => {
+  const snap = buildSnapshotFromGraphql(makeSampleRawGraphql(), { stationIds: ['7795'], periodHours: 24 });
+  assert.equal(snap.title, 'DeLaveaga');
+  assert.equal(snap.totals.detections, 245);
+  assert.equal(snap.totals.batCount, 20);
+  assert.equal(snap.totals.yardLiferCount, 1);
+  assert.equal(snap.hourlyTotals.length, 48);
+  assert.equal(snap.hourlyTotals[15], 60); // 7.5 * 2 = 15
+  assert.equal(snap.hourlyTotals[41], 12); // 20.5 * 2 = 41
+
+  const thrush = snap.species.find((s) => s.id === '777');
+  assert.equal(thrush.isYardLifer, true);
+  assert.equal(thrush.yardTier, 3);
+  assert.equal(snap.featuredSpecies.commonName, 'Varied Thrush');
+
+  const goose = snap.species.find((s) => s.id === '100');
+  assert.equal(goose.isYardRare, true);
+  assert.equal(goose.yardTier, 2);
+
+  const bat = snap.species.find((s) => s.id === '9999');
+  assert.equal(bat.isBat, true);
+  assert.equal(isBatSpecies({ classification: 'mammal', commonName: 'Big Brown Bat' }), true);
+
+  // Weekly probability classification: <5% = RARE (tier 2), 5-15% = UNCOMMON (tier 1)
+  const probRaw = makeSampleRawGraphql();
+  probRaw.st_0.probabilities = [
+    { speciesId: '305', weeks: new Array(48).fill(0.45) }, // Common
+    { speciesId: '414', weeks: new Array(48).fill(0.10) }, // Uncommon (10%)
+  ];
+  const probSnap = buildSnapshotFromGraphql(probRaw, { stationIds: ['7795'], periodHours: 24 });
+  const anna = probSnap.species.find((s) => s.id === '414');
+  assert.equal(anna.isProbUncommon, true);
+  assert.equal(anna.yardTier, 1);
+
+  // When minConfidence > 0, species and counts derive strictly from confidence-filtered bins
+  const filteredRaw = makeSampleRawGraphql();
+  filteredRaw.timeOfDayDetectionCounts = filteredRaw.timeOfDayDetectionCounts.slice(0, 2);
+  const confSnap = buildSnapshotFromGraphql(filteredRaw, {
+    stationIds: ['7795'],
+    periodHours: 24,
+    minConfidence: 0.75,
+  });
+  assert.equal(confSnap.minConfidence, 0.75);
+  assert.equal(confSnap.totals.species, 2);
+  assert.equal(confSnap.totals.detections, 220);
+});
+
+test('applyYardModeToSnapshot supports highlight, prioritize, rare_only, and off modes', () => {
+  const snap = buildSnapshotFromGraphql(makeSampleRawGraphql(), { stationIds: ['7795'], periodHours: 24 });
+
+  const prioritized = applyYardModeToSnapshot(snap, 'prioritize');
+  assert.equal(prioritized.species[0].commonName, 'Varied Thrush');
+  assert.equal(prioritized.species[1].commonName, 'Canada Goose');
+
+  const rareOnly = applyYardModeToSnapshot(snap, 'rare_only');
+  assert.equal(rareOnly.species.length, 2); // Varied Thrush (Yard Lifer) + Canada Goose (Yard Rare)
+
+  const off = applyYardModeToSnapshot(snap, 'off');
+  assert.equal(off.totals.yardLiferCount, 0);
+  assert.equal(off.species[0].commonName, 'Chestnut-backed Chickadee');
+
+  // With me-api World Life List connected: World Lifer (Tier 4) outranks Yard Lifer (Tier 3)
+  const llIdx = buildCompactLifeListIndex({
+    count: 3,
+    scientific: ['poecile rufescens', 'ixoreus naevius', 'branta canadensis'],
+    common: ['chestnut backed chickadee', 'varied thrush', 'canada goose'],
+    ebirdCodes: [],
+  });
+  const withWorld = applyYardModeToSnapshot(snap, 'prioritize', llIdx);
+  assert.equal(withWorld.lifeListConnected, true);
+  // Anna's Hummingbird is NOT in llIdx -> World Lifer (Tier 4), Bat is NOT flagged as bird lifer!
+  assert.equal(withWorld.totals.worldLiferCount, 1);
+  assert.equal(withWorld.species[0].commonName, "Anna's Hummingbird");
+  assert.equal(withWorld.species[0].isWorldLifer, true);
+  assert.equal(withWorld.species[1].commonName, 'Varied Thrush'); // Yard Lifer (Tier 3)
+  assert.equal(withWorld.featuredSpecies.commonName, "Anna's Hummingbird");
+});
+
+test('all 4 views render valid 1872x1404 PNGs in both E-Ink (4-bit) and Color modes', async () => {
+  const snap = applyYardModeToSnapshot(
+    buildSnapshotFromGraphql(makeSampleRawGraphql(), { stationIds: ['7795'], periodHours: 24 }),
+    'prioritize'
+  );
+  for (const view of ['orbital', 'rose', 'matrix', 'journal']) {
+    const eink = await renderSnapshotToPng(snap, { view, mode: 'eink', maxSpecies: 12 });
+    assert.equal(eink.width, WIDTH);
+    assert.equal(eink.height, HEIGHT);
+    assert.equal(eink.pngBuffer.readUInt32BE(16), WIDTH);
+    assert.equal(eink.pngBuffer.readUInt32BE(20), HEIGHT);
+    assert.equal(eink.pngBuffer[24], 4);
+    assert.equal(eink.pngBuffer[25], 0);
+
+    const color = await renderSnapshotToPng(snap, { view, mode: 'color', maxSpecies: 12 });
+    assert.equal(color.pngBuffer.readUInt32BE(16), WIDTH);
+    assert.equal(color.pngBuffer.readUInt32BE(20), HEIGHT);
+  }
+});
+
+test('annual ridgeline and streamgraph views render valid 1872x1404 PNGs in both E-Ink and Color', async () => {
+  const now = new Date('2026-12-19T18:00:00Z');
+  const dailyData = [];
+  for (let d = 0; d < 364; d++) {
+    const dt = new Date(Date.UTC(2025, 11, 21) + d * 86400000);
+    const iso = dt.toISOString().slice(0, 10);
+    const springWave = Math.round(50 * Math.exp(-Math.pow((d - 140) / 35, 2)));
+    const winterWave = Math.round(40 * (d < 90 || d > 290 ? 1 : 0.05));
+    dailyData.push({
+      date: iso,
+      total: springWave + winterWave + 20,
+      counts: [
+        { speciesId: '1', count: springWave },
+        { speciesId: '2', count: winterWave },
+      ],
+    });
+  }
+  const annualSnap = buildAnnualSnapshotFromGraphql(
+    {
+      stationData: { st_0: makeSampleRawGraphql().st_0 },
+      topSpeciesData: [
+        { count: 12000, speciesId: '1', species: { id: '1', commonName: 'Violet-green Swallow', scientificName: 'Tachycineta thalassina', classification: 'avian' } },
+        { count: 22000, speciesId: '2', species: { id: '2', commonName: 'Golden-crowned Sparrow', scientificName: 'Zonotrichia atricapilla', classification: 'avian' } },
+      ],
+      dailyData,
+      countsData: { detections: 34000, species: 2 },
+    },
+    { stationIds: ['7795'], now }
+  );
+
+  assert.equal(annualSnap.isAnnual, true);
+  assert.equal(annualSnap.species.length, 2);
+  assert.equal(annualSnap.species[0].weeklyNorm.length, 52);
+
+  // Seasonal cast prioritizes sharply peaked migrants over flat residents
+  const seasonalPick = selectAnnualSpecies(annualSnap.species, 1, 'seasonal');
+  assert.equal(seasonalPick[0].commonName, 'Violet-green Swallow');
+  const volumePick = selectAnnualSpecies(annualSnap.species, 1, 'volume');
+  assert.equal(volumePick[0].commonName, 'Golden-crowned Sparrow');
+
+  for (const view of ['ridgeline', 'streamgraph']) {
+    const eink = await renderSnapshotToPng(annualSnap, { view, mode: 'eink', maxSpecies: 14, annualCast: 'balanced' });
+    assert.equal(eink.pngBuffer.readUInt32BE(16), WIDTH);
+    assert.equal(eink.pngBuffer.readUInt32BE(20), HEIGHT);
+    assert.equal(eink.pngBuffer[24], 4);
+
+    const color = await renderSnapshotToPng(annualSnap, { view, mode: 'color', maxSpecies: 14 });
+    assert.equal(color.pngBuffer.readUInt32BE(16), WIDTH);
+  }
+});
+
+test('Express routes serve profiles, PNGs, TRMNL Redirect JSON, and BYOS display JSON', async () => {
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-trmnl-test-'));
+  const store = new Store(tmpDir);
+  const sampleSnap = buildSnapshotFromGraphql(makeSampleRawGraphql(), { stationIds: ['7795'], periodHours: 24 });
+
+  const app = createApp(store, {
+    fetchBirdWeatherSnapshot: async () => sampleSnap,
+    renderForConfig: async (cfg) => {
+      const enriched = applyYardModeToSnapshot(sampleSnap, cfg.yardMode);
+      const rendered = await renderSnapshotToPng(enriched, cfg);
+      return { ...rendered, snapshot: enriched };
+    },
+  });
+
+  const server = await new Promise((resolve) => {
+    const s = app.listen(0, () => resolve(s));
+  });
+  const port = server.address().port;
+  const base = `http://127.0.0.1:${port}`;
+
+  try {
+    const health = await fetch(`${base}/health`).then((r) => r.json());
+    assert.equal(health.status, 'ok');
+    assert.equal(health.display.width, 1872);
+
+    const profs = await fetch(`${base}/api/profiles`).then((r) => r.json());
+    assert.ok(profs.profiles.some((p) => p.id === 'delaveaga'));
+
+    const snapRes = await fetch(`${base}/api/snapshot/delaveaga?yardMode=prioritize`).then((r) => r.json());
+    assert.equal(snapRes.snapshot.totals.yardLiferCount, 1);
+    assert.equal(snapRes.snapshot.species[0].commonName, 'Varied Thrush');
+
+    const redirect = await fetch(`${base}/api/trmnl/redirect/delaveaga`).then((r) => r.json());
+    assert.ok(redirect.filename.startsWith('bw-delaveaga-'));
+    assert.ok(redirect.url.includes('/api/render/delaveaga.png'));
+    assert.equal(redirect.refresh_rate, 900);
+
+    const pngRes = await fetch(`${base}/api/render/delaveaga.png?view=orbital&mode=eink`);
+    assert.equal(pngRes.status, 200);
+    assert.equal(pngRes.headers.get('content-type'), 'image/png');
+    assert.equal(pngRes.headers.get('x-bw-yard-lifers'), '1');
+    const buf = Buffer.from(await pngRes.arrayBuffer());
+    assert.equal(buf.readUInt32BE(16), 1872);
+    assert.equal(buf[24], 4);
+
+    const byos = await fetch(`${base}/api/display`, { headers: { id: 'AA:BB:CC:DD:EE:FF' } }).then((r) => r.json());
+    assert.equal(byos.status, 0);
+    assert.ok(byos.image_url.includes('/api/render/delaveaga.png'));
+  } finally {
+    server.close();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});

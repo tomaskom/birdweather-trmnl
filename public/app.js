@@ -1,0 +1,575 @@
+(() => {
+  'use strict';
+
+  const state = {
+    profiles: [],
+    currentProfileId: null,
+    views: [],
+    publicBaseUrl: window.location.origin,
+    renderMode: 'color', // 'color' | 'eink' | 'compare'
+    layout: 'gallery',   // 'gallery' | 'spotlight'
+    dirty: false,
+    cacheBust: Date.now(),
+    snapshot: null,
+  };
+
+  const els = {
+    profileSelect: document.getElementById('profile-select'),
+    inputName: document.getElementById('input-name'),
+    inputStations: document.getElementById('input-stations'),
+    inputView: document.getElementById('input-view'),
+    inputPeriod: document.getElementById('input-period'),
+    inputClassification: document.getElementById('input-classification'),
+    inputYardMode: document.getElementById('input-yard-mode'),
+    inputAnnualCast: document.getElementById('input-annual-cast'),
+    inputOrientation: document.getElementById('input-orientation'),
+    inputTempUnit: document.getElementById('input-temp-unit'),
+    inputMaxSpecies: document.getElementById('input-max-species'),
+    maxSpeciesVal: document.getElementById('max-species-val'),
+    inputMinConfidence: document.getElementById('input-min-confidence'),
+    minConfidenceVal: document.getElementById('min-confidence-val'),
+    inputShowSensors: document.getElementById('input-show-sensors'),
+    inputRefreshRate: document.getElementById('input-refresh-rate'),
+    btnSave: document.getElementById('btn-save'),
+    btnDelete: document.getElementById('btn-delete'),
+    btnNewProfile: document.getElementById('btn-new-profile'),
+    btnRefresh: document.getElementById('btn-refresh'),
+    liveStatus: document.getElementById('live-status'),
+    yardSummary: document.getElementById('yard-summary'),
+    yardHighlights: document.getElementById('yard-highlights'),
+    urlRedirect: document.getElementById('url-redirect'),
+    urlAlias: document.getElementById('url-alias'),
+    galleryContainer: document.getElementById('gallery-container'),
+    spotlightContainer: document.getElementById('spotlight-container'),
+    modeToggle: document.getElementById('mode-toggle'),
+    layoutToggle: document.getElementById('layout-toggle'),
+    toast: document.getElementById('toast'),
+  };
+
+  let toastTimer = null;
+  function showToast(msg) {
+    els.toast.textContent = msg;
+    els.toast.classList.remove('hidden');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => els.toast.classList.add('hidden'), 2400);
+  }
+
+  function setDirty(flag) {
+    state.dirty = flag;
+    els.btnSave.textContent = flag ? 'Save Profile •' : 'Save Profile';
+    els.btnSave.classList.toggle('dirty', flag);
+  }
+
+  function getFormConfig() {
+    return {
+      id: state.currentProfileId || 'custom',
+      name: els.inputName.value.trim() || 'BirdWeather',
+      stationIds: els.inputStations.value
+        .split(/[\s,]+/)
+        .map((s) => {
+          const m = s.match(/stations\/(\d+)/i);
+          return m ? m[1] : s.replace(/^#/, '').trim();
+        })
+        .filter((s) => /^\d+$/.test(s)),
+      view: els.inputView.value,
+      mode: state.renderMode === 'color' ? 'color' : 'eink',
+      periodHours: Number(els.inputPeriod.value) || 24,
+      classification: els.inputClassification.value,
+      yardMode: els.inputYardMode.value,
+      annualCast: els.inputAnnualCast.value,
+      dialOrientation: els.inputOrientation.value,
+      tempUnit: els.inputTempUnit.value,
+      maxSpecies: Number(els.inputMaxSpecies.value) || 24,
+      minConfidence: (Number(els.inputMinConfidence.value) || 50) / 100,
+      showSensors: els.inputShowSensors.checked,
+      refreshRateSec: Number(els.inputRefreshRate.value) || 900,
+    };
+  }
+
+  function buildRenderUrl(viewId, mode, forceRefresh = false) {
+    const cfg = getFormConfig();
+    const qs = new URLSearchParams({
+      stationIds: (cfg.stationIds.length ? cfg.stationIds : ['7795']).join(','),
+      view: viewId,
+      mode,
+      periodHours: String(cfg.periodHours),
+      maxSpecies: String(cfg.maxSpecies),
+      minConfidence: String(cfg.minConfidence),
+      classification: cfg.classification,
+      yardMode: cfg.yardMode,
+      annualCast: cfg.annualCast,
+      dialOrientation: cfg.dialOrientation,
+      tempUnit: cfg.tempUnit,
+      showSensors: String(cfg.showSensors),
+      _t: String(state.cacheBust),
+    });
+    if (forceRefresh) qs.set('refresh', '1');
+    return `/api/render.png?${qs.toString()}`;
+  }
+
+  function updateEndpointUrls() {
+    const id = encodeURIComponent(state.currentProfileId || 'delaveaga');
+    const base = state.publicBaseUrl;
+    els.urlRedirect.textContent = `${base}/api/trmnl/redirect/${id}`;
+    els.urlAlias.textContent = `${base}/api/render/${id}.png?mode=eink`;
+  }
+
+  function populateProfileSelect() {
+    els.profileSelect.innerHTML = '';
+    for (const p of state.profiles) {
+      const opt = document.createElement('option');
+      opt.value = p.id;
+      opt.textContent = `${p.name} (#${(p.stationIds || []).join(', #')})`;
+      els.profileSelect.appendChild(opt);
+    }
+    if (state.currentProfileId) {
+      els.profileSelect.value = state.currentProfileId;
+    }
+  }
+
+  function loadProfileIntoForm(profile) {
+    if (!profile) return;
+    state.currentProfileId = profile.id;
+    els.profileSelect.value = profile.id;
+    els.inputName.value = profile.name || profile.id;
+    els.inputStations.value = (profile.stationIds || ['7795']).join(', ');
+    els.inputView.value = profile.view || 'orbital';
+    els.inputPeriod.value = String(profile.periodHours || 24);
+    els.inputClassification.value = profile.classification || 'all';
+    els.inputYardMode.value = profile.yardMode || 'highlight';
+    els.inputAnnualCast.value = profile.annualCast || 'balanced';
+    els.inputOrientation.value = profile.dialOrientation || 'noon_top';
+    els.inputTempUnit.value = profile.tempUnit || 'F';
+    els.inputMaxSpecies.value = String(profile.maxSpecies || 24);
+    els.maxSpeciesVal.textContent = String(profile.maxSpecies || 24);
+    const confPct = Math.round(((profile.minConfidence ?? 0.7) > 1 ? profile.minConfidence : (profile.minConfidence ?? 0.7) * 100));
+    els.inputMinConfidence.value = String(Math.max(50, Math.min(95, confPct)));
+    els.minConfidenceVal.textContent = `${els.inputMinConfidence.value}%`;
+    els.inputShowSensors.checked = profile.showSensors !== false;
+    els.inputRefreshRate.value = String(profile.refreshRateSec || 900);
+    setDirty(false);
+    updateEndpointUrls();
+  }
+
+  function formatCompactCount(n) {
+    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(2)}M`;
+    if (n >= 10_000) return `${Math.round(n / 1_000)}k`;
+    return n.toLocaleString();
+  }
+
+  function renderYardPanel(snapshot) {
+    if (!snapshot) return;
+    const at = snapshot.allTime || {};
+    const since = at.earliestDetectionAt
+      ? new Intl.DateTimeFormat('en-US', { month: 'short', year: 'numeric' }).format(new Date(at.earliestDetectionAt))
+      : null;
+
+    els.yardSummary.innerHTML =
+      `<strong>${at.species || snapshot.totals.species} all-time yard species</strong>` +
+      (at.detections ? ` · ${formatCompactCount(at.detections)} detections` : '') +
+      (since ? `<br><small>Station history since ${since}</small>` : '') +
+      (snapshot.lifeListConnected
+        ? `<br><span class="status-pill live" style="margin-top:4px;">me-api</span><strong>${snapshot.lifeListCount}</strong> world life list species synced`
+        : '');
+
+    const highlights = snapshot.yardHighlights || [];
+    if (snapshot.yardMode === 'off') {
+      els.yardHighlights.classList.add('hidden');
+      return;
+    }
+
+    els.yardHighlights.classList.remove('hidden');
+    if (highlights.length === 0) {
+      els.yardHighlights.innerHTML =
+        '<div class="detected-lifers-title">Life &amp; Yard Watch</div>' +
+        '<div style="font-size:12px;color:#4c5954;">All species heard in this window are regular visitors on your list.</div>';
+      return;
+    }
+
+    const wl = snapshot.totals.worldLiferCount || 0;
+    const yl = snapshot.totals.yardLiferCount || 0;
+    const yr = snapshot.totals.yardRareCount || 0;
+    const unc = snapshot.totals.uncommonCount || 0;
+    const summaryParts = [];
+    if (wl) summaryParts.push(`${wl} Lifer${wl === 1 ? '' : 's'}`);
+    if (yl) summaryParts.push(`${yl} Yard 1st`);
+    if (yr) summaryParts.push(`${yr} Rare`);
+    if (unc) summaryParts.push(`${unc} Uncommon`);
+
+    els.yardHighlights.innerHTML = `<div class="detected-lifers-title">★ ${summaryParts.join(' · ')}</div>`;
+    for (const sp of highlights.slice(0, 7)) {
+      const row = document.createElement('div');
+      row.className = 'lifer-row';
+      const tagClass = sp.yardTier >= 2 ? 'strong' : 'rare';
+      const tagText = sp.isWorldLifer
+        ? 'LIFER'
+        : sp.isYardLifer
+          ? 'YARD 1ST'
+          : sp.isProbRare || sp.isYardRare
+            ? 'RARE'
+            : sp.isFirstIn30d
+              ? '1ST IN 30D'
+              : 'UNCOMMON';
+      const probTxt = sp.weekProbability != null ? `${Math.round(sp.weekProbability * 100)}% prob` : null;
+      const sub = sp.isWorldLifer
+        ? `${sp.count}× heard · not on your life list!`
+        : sp.isYardLifer
+          ? `${sp.count}× heard · first time ever in yard!`
+          : [ `${sp.count}× heard`, probTxt, sp.allTimeCount != null ? `${sp.allTimeCount.toLocaleString()} total` : null ]
+              .filter(Boolean)
+              .join(' · ');
+      row.innerHTML = `
+        <div>
+          <strong>${sp.commonName}</strong>
+          <small>${sub}</small>
+        </div>
+        <span class="tier-tag ${tagClass}">${tagText}</span>
+      `;
+      els.yardHighlights.appendChild(row);
+    }
+  }
+
+  async function fetchSnapshotMeta(forceRefresh = false) {
+    const cfg = getFormConfig();
+    const qs = new URLSearchParams({
+      stationIds: (cfg.stationIds.length ? cfg.stationIds : ['7795']).join(','),
+      periodHours: String(cfg.periodHours),
+      classification: cfg.classification,
+      minConfidence: String(cfg.minConfidence),
+      yardMode: cfg.yardMode,
+    });
+    if (forceRefresh) qs.set('refresh', '1');
+
+    els.liveStatus.textContent = 'Fetching live BirdWeather data…';
+    try {
+      const res = await fetch(`/api/snapshot?${qs.toString()}`);
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || 'Snapshot failed');
+      state.snapshot = data.snapshot;
+      renderYardPanel(data.snapshot);
+      const s = data.snapshot;
+      const online = s.primaryStation?.isOnline;
+      const pill = `<span class="status-pill ${online ? 'live' : 'offline'}">${online ? 'Live' : 'Offline'}</span>`;
+      let envLine = '';
+      if (s.sensors) {
+        const temp = cfg.tempUnit === 'C'
+          ? `${s.sensors.tempC?.toFixed(1)}°C`
+          : `${Math.round(s.sensors.tempF)}°F`;
+        envLine = `<br>PUC: ${temp} · ${Math.round(s.sensors.humidity ?? 0)}% RH · ${s.sensors.soundDb?.toFixed(1) ?? '--'} dB`;
+      }
+      els.liveStatus.innerHTML =
+        `${pill}<strong>${s.title}</strong><br>` +
+        `<strong>${s.totals.detections.toLocaleString()}</strong> detections · <strong>${s.totals.species}</strong> species · Peak ${s.totals.peakHourLabel}` +
+        envLine;
+    } catch (err) {
+      els.liveStatus.innerHTML = `<span class="status-pill offline">Error</span> ${err.message}`;
+    }
+  }
+
+  function createViewCard(viewMeta, isSpotlight = false) {
+    const activeView = els.inputView.value;
+    const isSelected = activeView === viewMeta.id;
+    const card = document.createElement('article');
+    card.className = `view-card${isSelected ? ' selected' : ''}`;
+
+    const head = document.createElement('div');
+    head.className = 'view-card-head';
+    head.innerHTML = `
+      <div>
+        <h3>${viewMeta.name}</h3>
+        <p>${viewMeta.description}</p>
+      </div>
+      <div class="view-card-actions">
+        <button type="button" class="btn-mini ${isSelected ? 'active-pick' : ''}" data-action="pick">
+          ${isSelected ? '✓ TRMNL X Pick' : 'Use for TRMNL X'}
+        </button>
+        ${!isSpotlight ? '<button type="button" class="btn-mini" data-action="zoom">Spotlight</button>' : ''}
+        <a class="btn-mini" target="_blank" rel="noopener" href="${buildRenderUrl(viewMeta.id, state.renderMode === 'color' ? 'color' : 'eink')}">1872×1404 ↗</a>
+      </div>
+    `;
+    card.appendChild(head);
+
+    if (state.renderMode === 'compare') {
+      const pair = document.createElement('div');
+      pair.className = 'compare-pair';
+      const colorUrl = buildRenderUrl(viewMeta.id, 'color');
+      const einkUrl = buildRenderUrl(viewMeta.id, 'eink');
+      pair.innerHTML = `
+        <div class="compare-col">
+          <span>Web Color</span>
+          <img src="${colorUrl}" alt="${viewMeta.name} (Web Color)" class="loading">
+        </div>
+        <div class="compare-col">
+          <span>TRMNL X · 16-Shade E-Ink</span>
+          <img src="${einkUrl}" alt="${viewMeta.name} (TRMNL X E-Ink)" class="loading">
+        </div>
+      `;
+      pair.querySelectorAll('img').forEach((img) => {
+        img.addEventListener('load', () => img.classList.remove('loading'));
+        img.addEventListener('click', () => {
+          if (!isSpotlight) openSpotlight(viewMeta.id);
+        });
+      });
+      card.appendChild(pair);
+    } else {
+      const frame = document.createElement('div');
+      frame.className = `preview-frame${state.renderMode === 'eink' ? ' eink-bezel' : ''}`;
+      const img = document.createElement('img');
+      img.className = 'loading';
+      img.alt = viewMeta.name;
+      img.src = buildRenderUrl(viewMeta.id, state.renderMode);
+      img.addEventListener('load', () => img.classList.remove('loading'));
+      frame.addEventListener('click', () => {
+        if (!isSpotlight) openSpotlight(viewMeta.id);
+      });
+      frame.appendChild(img);
+      card.appendChild(frame);
+    }
+
+    const foot = document.createElement('div');
+    foot.className = 'view-card-foot';
+    foot.innerHTML = `
+      <span>1872 × 1404 (4:3 TRMNL X)</span>
+      <span>${state.renderMode === 'eink' ? '4-bit Grayscale PNG (16 shades)' : state.renderMode === 'compare' ? 'Color vs 4-bit E-Ink' : 'Web Color Preview'}</span>
+    `;
+    card.appendChild(foot);
+
+    head.querySelector('[data-action="pick"]').addEventListener('click', () => {
+      els.inputView.value = viewMeta.id;
+      setDirty(true);
+      renderStage();
+      showToast(`Selected "${viewMeta.shortName}" — click Save Profile to lock for TRMNL X`);
+    });
+
+    const zoomBtn = head.querySelector('[data-action="zoom"]');
+    if (zoomBtn) {
+      zoomBtn.addEventListener('click', () => openSpotlight(viewMeta.id));
+    }
+
+    return card;
+  }
+
+  function openSpotlight(viewId) {
+    els.inputView.value = viewId;
+    state.layout = 'spotlight';
+    updateSegmentedUI(els.layoutToggle, 'layout', 'spotlight');
+    renderStage();
+  }
+
+  function renderStage() {
+    if (state.layout === 'gallery') {
+      els.galleryContainer.classList.remove('hidden');
+      els.spotlightContainer.classList.add('hidden');
+      els.galleryContainer.innerHTML = '';
+      for (const v of state.views) {
+        els.galleryContainer.appendChild(createViewCard(v, false));
+      }
+    } else {
+      els.galleryContainer.classList.add('hidden');
+      els.spotlightContainer.classList.remove('hidden');
+      els.spotlightContainer.innerHTML = '';
+
+      const tabs = document.createElement('div');
+      tabs.className = 'spotlight-tabs';
+      for (const v of state.views) {
+        const b = document.createElement('button');
+        b.type = 'button';
+        b.textContent = v.name;
+        if (v.id === els.inputView.value) b.classList.add('active');
+        b.addEventListener('click', () => {
+          els.inputView.value = v.id;
+          setDirty(true);
+          renderStage();
+        });
+        tabs.appendChild(b);
+      }
+      els.spotlightContainer.appendChild(tabs);
+
+      const activeMeta = state.views.find((v) => v.id === els.inputView.value) || state.views[0];
+      if (activeMeta) {
+        els.spotlightContainer.appendChild(createViewCard(activeMeta, true));
+      }
+    }
+  }
+
+  function updateSegmentedUI(container, attr, value) {
+    container.querySelectorAll('button').forEach((btn) => {
+      btn.classList.toggle('active', btn.dataset[attr] === value);
+    });
+  }
+
+  let debounceTimer = null;
+  function scheduleRefresh(refetchSnapshot = false) {
+    clearTimeout(debounceTimer);
+    debounceTimer = setTimeout(async () => {
+      state.cacheBust = Date.now();
+      if (refetchSnapshot) await fetchSnapshotMeta(false);
+      renderStage();
+    }, 260);
+  }
+
+  function wireEvents() {
+    els.modeToggle.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-mode]');
+      if (!btn) return;
+      state.renderMode = btn.dataset.mode;
+      updateSegmentedUI(els.modeToggle, 'mode', state.renderMode);
+      renderStage();
+    });
+
+    els.layoutToggle.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-layout]');
+      if (!btn) return;
+      state.layout = btn.dataset.layout;
+      updateSegmentedUI(els.layoutToggle, 'layout', state.layout);
+      renderStage();
+    });
+
+    els.profileSelect.addEventListener('change', async () => {
+      const p = state.profiles.find((x) => x.id === els.profileSelect.value);
+      if (!p) return;
+      loadProfileIntoForm(p);
+      state.cacheBust = Date.now();
+      await fetchSnapshotMeta(false);
+      renderStage();
+    });
+
+    const dataInputs = [
+      els.inputStations,
+      els.inputPeriod,
+      els.inputClassification,
+      els.inputYardMode,
+    ];
+    dataInputs.forEach((el) => {
+      el.addEventListener('change', () => {
+        setDirty(true);
+        scheduleRefresh(true);
+      });
+    });
+
+    const styleInputs = [
+      els.inputName,
+      els.inputView,
+      els.inputAnnualCast,
+      els.inputOrientation,
+      els.inputTempUnit,
+      els.inputShowSensors,
+      els.inputRefreshRate,
+    ];
+    styleInputs.forEach((el) => {
+      el.addEventListener('change', () => {
+        setDirty(true);
+        scheduleRefresh(false);
+      });
+    });
+
+    els.inputMaxSpecies.addEventListener('input', () => {
+      els.maxSpeciesVal.textContent = els.inputMaxSpecies.value;
+      setDirty(true);
+      scheduleRefresh(false);
+    });
+
+    els.inputMinConfidence.addEventListener('input', () => {
+      els.minConfidenceVal.textContent = `${els.inputMinConfidence.value}%`;
+      setDirty(true);
+      scheduleRefresh(true);
+    });
+
+    els.btnRefresh.addEventListener('click', async () => {
+      state.cacheBust = Date.now();
+      await fetchSnapshotMeta(true);
+      renderStage();
+      showToast('Refreshed live data from BirdWeather');
+    });
+
+    els.btnNewProfile.addEventListener('click', () => {
+      const slug = window.prompt('New profile ID (e.g., camp-corvid or bat-night):');
+      if (!slug) return;
+      const clean = slug.toLowerCase().replace(/[^a-z0-9-_]+/g, '-').replace(/^-+|-+$/g, '');
+      if (!clean) return;
+      state.currentProfileId = clean;
+      els.inputName.value = slug.trim();
+      setDirty(true);
+      updateEndpointUrls();
+      showToast(`Editing new profile "${clean}" — click Save Profile to store`);
+    });
+
+    els.btnSave.addEventListener('click', async () => {
+      const cfg = getFormConfig();
+      const id = state.currentProfileId || 'delaveaga';
+      try {
+        const res = await fetch(`/api/profiles/${encodeURIComponent(id)}`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(cfg),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || 'Save failed');
+
+        const idx = state.profiles.findIndex((p) => p.id === data.profile.id);
+        if (idx >= 0) state.profiles[idx] = data.profile;
+        else state.profiles.push(data.profile);
+
+        populateProfileSelect();
+        loadProfileIntoForm(data.profile);
+        showToast(`Saved profile "${data.profile.name}"`);
+      } catch (err) {
+        showToast(`Save error: ${err.message}`);
+      }
+    });
+
+    els.btnDelete.addEventListener('click', async () => {
+      if (state.profiles.length <= 1) {
+        showToast('Keep at least one profile.');
+        return;
+      }
+      const id = state.currentProfileId;
+      if (!id || !window.confirm(`Delete profile "${id}"?`)) return;
+      const res = await fetch(`/api/profiles/${encodeURIComponent(id)}`, { method: 'DELETE' });
+      if (res.ok) {
+        state.profiles = state.profiles.filter((p) => p.id !== id);
+        populateProfileSelect();
+        loadProfileIntoForm(state.profiles[0]);
+        await fetchSnapshotMeta(false);
+        renderStage();
+        showToast(`Deleted "${id}"`);
+      }
+    });
+
+    document.querySelectorAll('.btn-copy').forEach((btn) => {
+      btn.addEventListener('click', async () => {
+        const target = document.getElementById(btn.dataset.copy);
+        if (!target) return;
+        try {
+          await navigator.clipboard.writeText(target.textContent);
+          showToast('Copied URL to clipboard');
+        } catch {
+          showToast('Copy failed — select and copy manually');
+        }
+      });
+    });
+  }
+
+  async function init() {
+    wireEvents();
+    const [infoRes, profRes] = await Promise.all([
+      fetch('/api/config-info'),
+      fetch('/api/profiles'),
+    ]);
+    const info = await infoRes.json();
+    const profData = await profRes.json();
+
+    state.publicBaseUrl = info.publicBaseUrl || window.location.origin;
+    state.views = info.views || [];
+    state.profiles = profData.profiles || [];
+
+    populateProfileSelect();
+    if (state.profiles.length) {
+      loadProfileIntoForm(state.profiles[0]);
+    }
+    await fetchSnapshotMeta(false);
+    renderStage();
+  }
+
+  init();
+})();

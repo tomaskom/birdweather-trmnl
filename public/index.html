@@ -1,0 +1,216 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>BirdWeather · TRMNL X Visual Workbench</title>
+  <link rel="stylesheet" href="/styles.css?v=3">
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">BW</div>
+      <div>
+        <h1>BirdWeather · TRMNL X</h1>
+        <p class="subtitle">Visual Workbench &amp; 1872×1404 16-Shade E-Ink Renderer</p>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="segmented" id="mode-toggle" role="group" aria-label="Render mode">
+        <button type="button" data-mode="color" class="active">Web Color</button>
+        <button type="button" data-mode="eink">TRMNL X E-Ink</button>
+        <button type="button" data-mode="compare">Side-by-Side</button>
+      </div>
+
+      <div class="segmented" id="layout-toggle" role="group" aria-label="Workbench layout">
+        <button type="button" data-layout="gallery" class="active">All 6 Views</button>
+        <button type="button" data-layout="spotlight">Spotlight</button>
+      </div>
+
+      <button type="button" id="btn-refresh" class="btn btn-secondary">↻ Live Refresh</button>
+    </div>
+  </header>
+
+  <main class="workspace">
+    <aside class="sidebar">
+      <section class="card">
+        <div class="card-head">
+          <h2>Station Profile</h2>
+          <button type="button" id="btn-new-profile" class="btn-link">+ New</button>
+        </div>
+
+        <label class="field">
+          <span>Saved Profile</span>
+          <select id="profile-select"></select>
+        </label>
+
+        <label class="field">
+          <span>Profile Name</span>
+          <input type="text" id="input-name" placeholder="DeLaveaga Yard">
+        </label>
+
+        <label class="field">
+          <span>Station ID(s) or URLs</span>
+          <input type="text" id="input-stations" placeholder="7795 or 7795, 31818">
+          <small>Comma-separated BirdWeather IDs or URLs (multi-PUC aggregation supported).</small>
+        </label>
+
+        <div id="live-status" class="status-box">Loading station data…</div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Yard Lifers &amp; Rarity</h2>
+          <span class="auto-badge">Auto</span>
+        </div>
+
+        <div id="yard-summary" class="status-box">Loading all-time station history…</div>
+
+        <label class="field" style="margin-top: 10px;">
+          <span>Yard Lifer Mode</span>
+          <select id="input-yard-mode">
+            <option value="highlight">Highlight &amp; Spotlight</option>
+            <option value="prioritize">Yard Lifers &amp; Rare First</option>
+            <option value="rare_only">Yard Lifers &amp; Rare Only</option>
+            <option value="off">Off</option>
+          </select>
+        </label>
+
+        <div id="yard-highlights" class="detected-lifers hidden"></div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Visual Controls</h2>
+        </div>
+
+        <label class="field">
+          <span>Active View (for Spotlight &amp; TRMNL X)</span>
+          <select id="input-view">
+            <option value="orbital">1 · 24-Hour Orbital Soundscape</option>
+            <option value="rose">2 · 24-Hour Acoustic Rose</option>
+            <option value="matrix">3 · Dawn-to-Dusk Species Matrix</option>
+            <option value="journal">4 · Naturalist Field Journal</option>
+            <option value="ridgeline">5 · Annual Seasonal Ridgeline (12m)</option>
+            <option value="streamgraph">6 · Annual Acoustic River (12m)</option>
+          </select>
+        </label>
+
+        <div class="field-row">
+          <label class="field">
+            <span>Time Window</span>
+            <select id="input-period">
+              <option value="24">Last 24 Hours</option>
+              <option value="48">Last 48 Hours</option>
+              <option value="168">Last 7 Days</option>
+              <option value="720">Last 30 Days</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Wildlife Filter</span>
+            <select id="input-classification">
+              <option value="all">All (Birds + Bats)</option>
+              <option value="avian">Birds Only</option>
+              <option value="non_avian">Bats &amp; Non-Avian</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Annual Cast (12-Month Views)</span>
+          <select id="input-annual-cast">
+            <option value="balanced">Balanced Mix (Residents + Migrants)</option>
+            <option value="seasonal">Seasonal &amp; Migrants</option>
+            <option value="volume">Top by Annual Volume</option>
+          </select>
+        </label>
+
+        <div class="field-row">
+          <label class="field">
+            <span>24h Clock Top</span>
+            <select id="input-orientation">
+              <option value="noon_top">Noon Top (Daylight)</option>
+              <option value="midnight_top">Midnight Top (Bats)</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>Temperature</span>
+            <select id="input-temp-unit">
+              <option value="F">°F (Fahrenheit)</option>
+              <option value="C">°C (Celsius)</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="field">
+          <span>Min Confidence: <strong id="min-confidence-val">70%</strong></span>
+          <input type="range" id="input-min-confidence" min="50" max="95" step="5" value="70">
+          <small>Weeds out low-confidence BirdNET false positives (50% = station default).</small>
+        </label>
+
+        <label class="field">
+          <span>Max Species Plotted: <strong id="max-species-val">24</strong></span>
+          <input type="range" id="input-max-species" min="6" max="28" value="24">
+        </label>
+
+        <label class="checkbox-field">
+          <input type="checkbox" id="input-show-sensors" checked>
+          <span>Show PUC environmental sensor footer</span>
+        </label>
+
+        <label class="field">
+          <span>TRMNL X Refresh Cadence</span>
+          <select id="input-refresh-rate">
+            <option value="300">Every 5 minutes</option>
+            <option value="900" selected>Every 15 minutes</option>
+            <option value="1800">Every 30 minutes</option>
+            <option value="3600">Every 1 hour</option>
+          </select>
+        </label>
+
+        <div class="actions">
+          <button type="button" id="btn-save" class="btn btn-primary">Save Profile</button>
+          <button type="button" id="btn-delete" class="btn btn-danger" title="Delete profile">Delete</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>TRMNL X Endpoints</h2>
+        </div>
+
+        <div class="endpoint">
+          <span class="endpoint-label">TRMNL Cloud Redirect Plugin (Recommended)</span>
+          <div class="endpoint-row">
+            <code id="url-redirect"></code>
+            <button type="button" class="btn-copy" data-copy="url-redirect">Copy</button>
+          </div>
+        </div>
+
+        <div class="endpoint">
+          <span class="endpoint-label">Direct 1872×1404 4-Bit PNG (Alias)</span>
+          <div class="endpoint-row">
+            <code id="url-alias"></code>
+            <button type="button" class="btn-copy" data-copy="url-alias">Copy</button>
+          </div>
+        </div>
+
+        <p class="endpoint-note">
+          TRMNL X renders at native <strong>1872×1404</strong> (4-bit / 16-level grayscale). Click any view in the gallery to inspect full resolution or set it as your TRMNL X screen.
+        </p>
+      </section>
+    </aside>
+
+    <section class="stage">
+      <div id="gallery-container" class="gallery-grid"></div>
+      <div id="spotlight-container" class="spotlight-wrap hidden"></div>
+    </section>
+  </main>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/app.js?v=5"></script>
+</body>
+</html>

@@ -1,0 +1,230 @@
+'use strict';
+
+const fs = require('fs');
+const path = require('path');
+
+const DEFAULT_PROFILES = {
+  delaveaga: {
+    id: 'delaveaga',
+    name: 'DeLaveaga Yard',
+    stationIds: ['7795'],
+    view: 'orbital',
+    mode: 'eink',
+    periodHours: 24,
+    maxSpecies: 24,
+    minConfidence: 0.7,
+    classification: 'all',
+    yardMode: 'highlight',
+    annualCast: 'balanced',
+    dialOrientation: 'noon_top',
+    tempUnit: 'F',
+    showSensors: true,
+    refreshRateSec: 900,
+    bedtimeStart: 22,
+    bedtimeEnd: 6,
+    timezone: 'America/Los_Angeles',
+  },
+  'bella-rose': {
+    id: 'bella-rose',
+    name: 'Bella Rose (Bat PUC)',
+    stationIds: ['31818'],
+    view: 'orbital',
+    mode: 'eink',
+    periodHours: 24,
+    maxSpecies: 24,
+    minConfidence: 0.7,
+    classification: 'all',
+    yardMode: 'highlight',
+    annualCast: 'balanced',
+    dialOrientation: 'midnight_top',
+    tempUnit: 'F',
+    showSensors: true,
+    refreshRateSec: 900,
+    bedtimeStart: 22,
+    bedtimeEnd: 6,
+    timezone: 'America/Los_Angeles',
+  },
+  'all-pucs': {
+    id: 'all-pucs',
+    name: 'All PUCs Combined',
+    stationIds: ['7795', '31818'],
+    view: 'orbital',
+    mode: 'eink',
+    periodHours: 24,
+    maxSpecies: 24,
+    minConfidence: 0.7,
+    classification: 'all',
+    yardMode: 'highlight',
+    annualCast: 'balanced',
+    dialOrientation: 'noon_top',
+    tempUnit: 'F',
+    showSensors: true,
+    refreshRateSec: 900,
+    bedtimeStart: 22,
+    bedtimeEnd: 6,
+    timezone: 'America/Los_Angeles',
+  },
+};
+
+function sanitizeProfileId(raw) {
+  return String(raw || '')
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9-_]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 48);
+}
+
+function normalizeStationIds(input) {
+  if (Array.isArray(input)) {
+    return input
+      .map((s) => extractStationId(s))
+      .filter(Boolean)
+      .filter((v, i, arr) => arr.indexOf(v) === i);
+  }
+  if (typeof input === 'string') {
+    return input
+      .split(/[\s,]+/)
+      .map((s) => extractStationId(s))
+      .filter(Boolean)
+      .filter((v, i, arr) => arr.indexOf(v) === i);
+  }
+  return [];
+}
+
+function extractStationId(raw) {
+  const s = String(raw || '').trim();
+  if (!s) return '';
+  // Accept "https://app.birdweather.com/stations/7795" or "#7795" or "7795"
+  const urlMatch = s.match(/stations\/(\d+)/i);
+  if (urlMatch) return urlMatch[1];
+  const digits = s.replace(/^#/, '').trim();
+  return /^\d+$/.test(digits) ? digits : '';
+}
+
+function normalizeProfile(id, raw = {}) {
+  const cleanId = sanitizeProfileId(id || raw.id || raw.name || 'station');
+  const stationIds = normalizeStationIds(raw.stationIds ?? raw.stationId ?? '7795');
+  const validViews = ['orbital', 'rose', 'matrix', 'journal', 'ridgeline', 'streamgraph'];
+  const validModes = ['eink', 'color'];
+  const validClasses = ['all', 'avian', 'non_avian'];
+  const validYardModes = ['highlight', 'prioritize', 'rare_only', 'off'];
+  const validAnnualCasts = ['balanced', 'seasonal', 'volume'];
+  const validOrientations = ['noon_top', 'midnight_top'];
+
+  return {
+    id: cleanId || 'delaveaga',
+    name: String(raw.name || cleanId || 'BirdWeather').trim().slice(0, 60),
+    stationIds: stationIds.length ? stationIds : ['7795'],
+    view: validViews.includes(raw.view) ? raw.view : 'orbital',
+    mode: validModes.includes(raw.mode) ? raw.mode : 'eink',
+    periodHours: Math.max(6, Math.min(720, Number(raw.periodHours) || 24)),
+    maxSpecies: Math.max(4, Math.min(30, Number(raw.maxSpecies) || 24)),
+    minConfidence: (() => {
+      const n = Number(raw.minConfidence);
+      if (!Number.isFinite(n)) return 0.5;
+      // Accept either 0..1 (e.g. 0.75) or 50..95 percentage
+      const norm = n > 1 ? n / 100 : n;
+      return Math.max(0, Math.min(0.95, Math.round(norm * 100) / 100));
+    })(),
+    classification: validClasses.includes(raw.classification) ? raw.classification : 'all',
+    yardMode: validYardModes.includes(raw.yardMode) ? raw.yardMode : 'highlight',
+    annualCast: validAnnualCasts.includes(raw.annualCast) ? raw.annualCast : 'balanced',
+    dialOrientation: validOrientations.includes(raw.dialOrientation) ? raw.dialOrientation : 'noon_top',
+    tempUnit: raw.tempUnit === 'C' ? 'C' : 'F',
+    showSensors: raw.showSensors !== false && raw.showSensors !== 'false',
+    refreshRateSec: Math.max(60, Math.min(86400, Number(raw.refreshRateSec) || 900)),
+    bedtimeStart: Number.isFinite(Number(raw.bedtimeStart)) ? Number(raw.bedtimeStart) : 22,
+    bedtimeEnd: Number.isFinite(Number(raw.bedtimeEnd)) ? Number(raw.bedtimeEnd) : 6,
+    timezone: String(raw.timezone || 'America/Los_Angeles').trim(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+class Store {
+  constructor(dataDir = process.env.DATA_DIR || path.join(__dirname, '..', 'data')) {
+    this.dataDir = path.resolve(dataDir);
+    this.profilesPath = path.join(this.dataDir, 'profiles.json');
+    this.devicesPath = path.join(this.dataDir, 'devices.json');
+    fs.mkdirSync(this.dataDir, { recursive: true });
+    this._ensureInitialData();
+  }
+
+  _ensureInitialData() {
+    if (!fs.existsSync(this.profilesPath)) {
+      this._atomicWrite(this.profilesPath, DEFAULT_PROFILES);
+    }
+    if (!fs.existsSync(this.devicesPath)) {
+      this._atomicWrite(this.devicesPath, {});
+    }
+  }
+
+  _readJson(filePath, fallback) {
+    try {
+      return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    } catch {
+      return fallback;
+    }
+  }
+
+  _atomicWrite(filePath, obj) {
+    const tmp = `${filePath}.${process.pid}.${Date.now()}.tmp`;
+    fs.writeFileSync(tmp, JSON.stringify(obj, null, 2), 'utf8');
+    fs.renameSync(tmp, filePath);
+  }
+
+  listProfiles() {
+    const all = this._readJson(this.profilesPath, DEFAULT_PROFILES);
+    return Object.values(all);
+  }
+
+  getProfile(id) {
+    const all = this._readJson(this.profilesPath, DEFAULT_PROFILES);
+    return all[id] || null;
+  }
+
+  saveProfile(id, data) {
+    const all = this._readJson(this.profilesPath, DEFAULT_PROFILES);
+    const normalized = normalizeProfile(id, data);
+    all[normalized.id] = normalized;
+    this._atomicWrite(this.profilesPath, all);
+    return normalized;
+  }
+
+  deleteProfile(id) {
+    const all = this._readJson(this.profilesPath, DEFAULT_PROFILES);
+    if (!all[id]) return false;
+    delete all[id];
+    this._atomicWrite(this.profilesPath, all);
+    return true;
+  }
+
+  listDevices() {
+    const all = this._readJson(this.devicesPath, {});
+    return Object.values(all);
+  }
+
+  upsertDevice(mac, patch) {
+    const all = this._readJson(this.devicesPath, {});
+    const key = String(mac || '').toUpperCase().trim();
+    if (!key) return null;
+    all[key] = {
+      mac: key,
+      profileId: 'delaveaga',
+      ...all[key],
+      ...patch,
+      lastSeenAt: new Date().toISOString(),
+    };
+    this._atomicWrite(this.devicesPath, all);
+    return all[key];
+  }
+}
+
+module.exports = {
+  Store,
+  DEFAULT_PROFILES,
+  sanitizeProfileId,
+  normalizeStationIds,
+  extractStationId,
+  normalizeProfile,
+};

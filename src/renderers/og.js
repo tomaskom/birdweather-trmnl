@@ -11,11 +11,12 @@ const {
   drawPill,
   getYardBadge,
   getBadgeStyle,
+  getHeaderHighlightCounts,
   formatPeriodLabel,
   formatDateStamp,
   drawBatIcon,
 } = require('./common');
-const { selectAnnualSpecies } = require('../birdweather');
+const { selectAnnualSpecies, selectJournalLedgerSpecies } = require('../birdweather');
 const { formatDecimalHour } = require('../solar');
 
 const OG_WIDTH = 800;
@@ -121,9 +122,7 @@ function drawOgHeader(ctx, snapshot, config, palette, viewSubtitle) {
   let pillX = padX + titleW + 8;
 
   if (snapshot.yardMode !== 'off' && !snapshot.isAnnual) {
-    const wl = snapshot.totals?.worldLiferCount || 0;
-    const yl = snapshot.totals?.yardLiferCount || 0;
-    const yr = snapshot.totals?.yardRareCount || 0;
+    const { wl, yl, yr, unc } = getHeaderHighlightCounts(snapshot, config);
     if (wl > 0) {
       drawPill(ctx, pillX, 8, `${wl} LIFER${wl > 1 ? 'S' : ''}`, {
         font: '700 10px BWMonoBold, BWSansBold',
@@ -150,6 +149,15 @@ function drawOgHeader(ctx, snapshot, config, palette, viewSubtitle) {
         bg: palette.rareBg,
         fg: palette.rareInk,
         border: palette.rareBg,
+        height: 18,
+        padX: 6,
+      });
+    } else if (unc > 0) {
+      drawPill(ctx, pillX, 8, `${unc} UNCOMMON`, {
+        font: '700 10px BWMonoBold, BWSansBold',
+        bg: palette.unusualBg,
+        fg: palette.unusualInk,
+        border: palette.ruleStrong,
         height: 18,
         padX: 6,
       });
@@ -608,8 +616,11 @@ async function renderOgJournalView(snapshot, config = {}, assets = {}) {
 
   const speciesAll = snapshot.species || [];
   const ledgerMax = Math.max(4, Math.min(14, Number(config.maxSpecies) || 14));
-  const ledgerList = speciesAll.slice(0, ledgerMax);
-  const overflowList = speciesAll.slice(ledgerList.length);
+  const { ledgerList, overflowList } = selectJournalLedgerSpecies(speciesAll, ledgerMax, {
+    minDetections: config.featuredMinDetections ?? snapshot.featuredMinDetections ?? 2,
+    maxPromoted: config.journalRarePromote ?? 4,
+    yardMode: snapshot.yardMode,
+  });
   const overflowReserve = overflowList.length > 0 ? 18 : 0;
 
   const availH = footerTop - ry - overflowReserve - 6;

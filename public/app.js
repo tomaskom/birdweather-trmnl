@@ -34,6 +34,8 @@
     minProbabilityVal: document.getElementById('min-probability-val'),
     inputFeaturedMinDet: document.getElementById('input-featured-min-det'),
     featuredMinDetVal: document.getElementById('featured-min-det-val'),
+    inputJournalPromote: document.getElementById('input-journal-promote'),
+    journalPromoteVal: document.getElementById('journal-promote-val'),
     inputShowSensors: document.getElementById('input-show-sensors'),
     inputRefreshRate: document.getElementById('input-refresh-rate'),
     btnSave: document.getElementById('btn-save'),
@@ -88,6 +90,7 @@
       minConfidence: cfg.minConfidence,
       minProbability: cfg.minProbability,
       featuredMinDetections: cfg.featuredMinDetections,
+      journalRarePromote: cfg.journalRarePromote,
       showSensors: cfg.showSensors,
       refreshRateSec: cfg.refreshRateSec,
     });
@@ -125,6 +128,7 @@
       minConfidence: (Number(els.inputMinConfidence.value) || 50) / 100,
       minProbability: (Number(els.inputMinProbability.value) || 0) / 100,
       featuredMinDetections: Number(els.inputFeaturedMinDet.value) || 2,
+      journalRarePromote: Number(els.inputJournalPromote.value ?? 4),
       showSensors: els.inputShowSensors.checked,
       refreshRateSec: Number(els.inputRefreshRate.value) || 900,
     };
@@ -143,6 +147,7 @@
       minConfidence: String(cfg.minConfidence),
       minProbability: String(cfg.minProbability),
       featuredMinDetections: String(cfg.featuredMinDetections),
+      journalRarePromote: String(cfg.journalRarePromote),
       classification: cfg.classification,
       yardMode: cfg.yardMode,
       annualCast: cfg.annualCast,
@@ -218,6 +223,11 @@
     const featMin = Math.max(1, Math.min(20, Math.round(Number(profile.featuredMinDetections) || 2)));
     els.inputFeaturedMinDet.value = String(featMin);
     els.featuredMinDetVal.textContent = `${featMin}+`;
+    const promoteMax = profile.journalRarePromote != null && Number.isFinite(Number(profile.journalRarePromote))
+      ? Math.max(0, Math.min(10, Math.round(Number(profile.journalRarePromote))))
+      : 4;
+    els.inputJournalPromote.value = String(promoteMax);
+    els.journalPromoteVal.textContent = String(promoteMax);
     els.inputShowSensors.checked = Boolean(profile.showSensors);
     els.inputRefreshRate.value = String(profile.refreshRateSec || 900);
     state.savedFingerprint = getComparableConfigJson();
@@ -601,6 +611,12 @@
       els.featuredMinDetVal.textContent = `${els.inputFeaturedMinDet.value}+`;
       syncDirtyState();
       scheduleRefresh(true);
+    });
+
+    els.inputJournalPromote.addEventListener('input', () => {
+      els.journalPromoteVal.textContent = els.inputJournalPromote.value;
+      syncDirtyState();
+      scheduleRefresh(false);
     });
 
     els.btnRefresh.addEventListener('click', async () => {

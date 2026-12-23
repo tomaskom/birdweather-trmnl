@@ -288,6 +288,28 @@ function getBadgeStyle(badge, palette) {
   return { bg: palette.unusualBg, fg: palette.unusualInk, border: palette.ruleStrong, star: false };
 }
 
+function getHeaderHighlightCounts(snapshot, config = {}) {
+  const minDet = Math.max(
+    1,
+    Math.round(Number(config.featuredMinDetections ?? snapshot.featuredMinDetections) || 2)
+  );
+  if (Array.isArray(snapshot.species)) {
+    const eligible = snapshot.species.filter((s) => (s.count || 0) >= minDet);
+    return {
+      wl: eligible.filter((s) => s.isWorldLifer).length,
+      yl: eligible.filter((s) => s.isYardLifer && !s.isWorldLifer).length,
+      yr: eligible.filter((s) => !s.isWorldLifer && !s.isYardLifer && (s.isProbRare || s.isYardRare)).length,
+      unc: eligible.filter((s) => !s.isWorldLifer && s.yardTier === 1 && s.isProbUncommon).length,
+    };
+  }
+  return {
+    wl: snapshot.totals?.worldLiferCount || 0,
+    yl: snapshot.totals?.yardLiferCount || 0,
+    yr: snapshot.totals?.yardRareCount || 0,
+    unc: snapshot.totals?.uncommonCount || 0,
+  };
+}
+
 /**
  * Draw consistent editorial top header bar across all 4 views.
  */
@@ -321,10 +343,7 @@ function drawHeader(ctx, snapshot, config, palette, viewSubtitle) {
   });
 
   if (snapshot.yardMode !== 'off') {
-    const wl = snapshot.totals?.worldLiferCount || 0;
-    const yl = snapshot.totals?.yardLiferCount || 0;
-    const yr = snapshot.totals?.yardRareCount || 0;
-    const unc = snapshot.totals?.uncommonCount || 0;
+    const { wl, yl, yr, unc } = getHeaderHighlightCounts(snapshot, config);
     if (wl > 0) {
       drawPill(ctx, badgeX + stPillW + 10, 28, `${wl} LIFER${wl === 1 ? '' : 'S'}`, {
         font: '700 15px BWMonoBold, BWSansBold',
@@ -707,6 +726,7 @@ module.exports = {
   drawPill,
   getYardBadge,
   getBadgeStyle,
+  getHeaderHighlightCounts,
   formatPeriodLabel,
   formatDateStamp,
   drawHeader,

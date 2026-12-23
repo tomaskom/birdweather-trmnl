@@ -16,6 +16,7 @@ const DEFAULT_PROFILES = {
     minConfidence: 0.7,
     minProbability: 0,
     featuredMinDetections: 2,
+    journalRarePromote: 4,
     classification: 'all',
     yardMode: 'highlight',
     annualCast: 'balanced',
@@ -39,6 +40,7 @@ const DEFAULT_PROFILES = {
     minConfidence: 0.7,
     minProbability: 0,
     featuredMinDetections: 2,
+    journalRarePromote: 4,
     classification: 'all',
     yardMode: 'highlight',
     annualCast: 'balanced',
@@ -62,6 +64,7 @@ const DEFAULT_PROFILES = {
     minConfidence: 0.7,
     minProbability: 0,
     featuredMinDetections: 2,
+    journalRarePromote: 4,
     classification: 'all',
     yardMode: 'highlight',
     annualCast: 'balanced',
@@ -148,6 +151,14 @@ function normalizeProfile(id, raw = {}) {
       if (!Number.isFinite(n) || n < 1) return 2;
       return Math.max(1, Math.min(50, Math.round(n)));
     })(),
+    journalRarePromote: (() => {
+      if (raw.journalRarePromote === undefined || raw.journalRarePromote === null || raw.journalRarePromote === '') {
+        return 4;
+      }
+      const n = Number(raw.journalRarePromote);
+      if (!Number.isFinite(n)) return 4;
+      return Math.max(0, Math.min(10, Math.round(n)));
+    })(),
     classification: validClasses.includes(raw.classification) ? raw.classification : 'all',
     yardMode: validYardModes.includes(raw.yardMode) ? raw.yardMode : 'highlight',
     annualCast: validAnnualCasts.includes(raw.annualCast) ? raw.annualCast : 'balanced',
@@ -203,6 +214,9 @@ class Store {
       featuredMinDetections: Number.isFinite(Number(p.featuredMinDetections)) && Number(p.featuredMinDetections) >= 1
         ? Math.round(Number(p.featuredMinDetections))
         : 2,
+      journalRarePromote: p.journalRarePromote != null && Number.isFinite(Number(p.journalRarePromote))
+        ? Math.max(0, Math.min(10, Math.round(Number(p.journalRarePromote))))
+        : 4,
       dialOrientation: 'noon_top',
     }));
   }
@@ -218,6 +232,9 @@ class Store {
       featuredMinDetections: Number.isFinite(Number(p.featuredMinDetections)) && Number(p.featuredMinDetections) >= 1
         ? Math.round(Number(p.featuredMinDetections))
         : 2,
+      journalRarePromote: p.journalRarePromote != null && Number.isFinite(Number(p.journalRarePromote))
+        ? Math.max(0, Math.min(10, Math.round(Number(p.journalRarePromote))))
+        : 4,
       dialOrientation: 'noon_top',
     };
   }

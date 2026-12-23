@@ -36,6 +36,7 @@ function parseConfigFromQuery(query = {}, baseProfile = {}) {
   if (query.minConfidence != null) merged.minConfidence = Number(query.minConfidence);
   if (query.minProbability != null) merged.minProbability = Number(query.minProbability);
   if (query.featuredMinDetections != null) merged.featuredMinDetections = Number(query.featuredMinDetections);
+  if (query.journalRarePromote != null) merged.journalRarePromote = Number(query.journalRarePromote);
   if (query.classification) merged.classification = String(query.classification);
   if (query.yardMode) merged.yardMode = String(query.yardMode);
   if (query.annualCast) merged.annualCast = String(query.annualCast);
@@ -216,6 +217,7 @@ function createApp(store = new Store(), deps = {}) {
         minConfidence: String(config.minConfidence),
         minProbability: String(config.minProbability),
         featuredMinDetections: String(config.featuredMinDetections),
+        journalRarePromote: String(config.journalRarePromote),
         classification: config.classification,
         yardMode: config.yardMode,
         annualCast: config.annualCast,

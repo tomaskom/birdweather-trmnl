@@ -21,6 +21,7 @@ const {
   loadImage,
 } = require('./common');
 const { formatDecimalHour } = require('../solar');
+const { selectJournalLedgerSpecies } = require('../birdweather');
 
 /**
  * View 4: Naturalist Field Journal
@@ -332,8 +333,11 @@ async function renderJournalView(snapshot, config = {}, assets = {}) {
   ry += 4;
 
   const ledgerMax = Math.max(6, Math.min(28, Number(config.maxSpecies) || 24));
-  const ledgerList = snapshot.species.slice(0, ledgerMax);
-  const overflowList = snapshot.species.slice(ledgerList.length);
+  const { ledgerList, overflowList } = selectJournalLedgerSpecies(snapshot.species, ledgerMax, {
+    minDetections: config.featuredMinDetections ?? snapshot.featuredMinDetections ?? 2,
+    maxPromoted: config.journalRarePromote ?? 4,
+    yardMode: snapshot.yardMode,
+  });
   const overflowReserve = overflowList.length > 0 ? 36 : 0;
 
   const ledgerAvailH = footerTop - ry - overflowReserve - 16;

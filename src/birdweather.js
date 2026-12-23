@@ -617,6 +617,84 @@ function buildSnapshotFromGraphql(rawData, opts) {
   };
 }
 
+function selectJournalLedgerSpecies(speciesList, ledgerMax, options = {}) {
+  const all = Array.isArray(speciesList) ? speciesList : [];
+  const cap = Math.max(1, Number(ledgerMax) || 14);
+  if (all.length <= cap) {
+    return { ledgerList: all, overflowList: [], promotedCount: 0 };
+  }
+
+  const yardMode = options.yardMode || 'highlight';
+  const rawMax = Number(options.maxPromoted);
+  const maxPromoted = Number.isFinite(rawMax) ? Math.max(0, Math.min(cap, Math.round(rawMax))) : 4;
+  const minDetections = Math.max(1, Math.round(Number(options.minDetections) || 2));
+
+  if (yardMode === 'off' || maxPromoted === 0) {
+    return {
+      ledgerList: all.slice(0, cap),
+      overflowList: all.slice(cap),
+      promotedCount: 0,
+    };
+  }
+
+  const base = all.slice(0, cap);
+  const tail = all.slice(cap);
+
+  const eligibleTail = tail
+    .filter((s) => (s.yardTier || 0) > 0 && (s.count || 0) >= minDetections)
+    .sort(
+      (a, b) =>
+        (b.yardTier || 0) - (a.yardTier || 0) ||
+        (a.allTimeCount ?? 999999) - (b.allTimeCount ?? 999999) ||
+        (b.count || 0) - (a.count || 0)
+    );
+
+  if (eligibleTail.length === 0) {
+    return {
+      ledgerList: base,
+      overflowList: tail,
+      promotedCount: 0,
+    };
+  }
+
+  const keptBase = [...base];
+  const evicted = [];
+  const promoted = [];
+
+  for (const cand of eligibleTail) {
+    if (promoted.length >= maxPromoted) break;
+    let evictIdx = -1;
+    for (let i = keptBase.length - 1; i >= 0; i--) {
+      if ((keptBase[i].yardTier || 0) === 0) {
+        evictIdx = i;
+        break;
+      }
+    }
+    if (evictIdx === -1) break;
+    evicted.push(keptBase.splice(evictIdx, 1)[0]);
+    promoted.push(cand);
+  }
+
+  if (promoted.length === 0) {
+    return {
+      ledgerList: base,
+      overflowList: tail,
+      promotedCount: 0,
+    };
+  }
+
+  const promotedIds = new Set(promoted.map((s) => s.id));
+  const ledgerList = [...keptBase, ...promoted];
+  const remainingTail = tail.filter((s) => !promotedIds.has(s.id));
+  const overflowList = [...evicted, ...remainingTail].sort((a, b) => (b.count || 0) - (a.count || 0));
+
+  return {
+    ledgerList,
+    overflowList,
+    promotedCount: promoted.length,
+  };
+}
+
 function pickFeaturedSpecies(yardHighlights, speciesList, minDetections = 2) {
   const minDet = Math.max(1, Math.round(Number(minDetections) || 2));
   const hi = Array.isArray(yardHighlights) ? yardHighlights : [];
@@ -1241,6 +1319,7 @@ module.exports = {
   buildSnapshotFromGraphql,
   buildAnnualSnapshotFromGraphql,
   selectAnnualSpecies,
+  selectJournalLedgerSpecies,
   pickFeaturedSpecies,
   applyYardModeToSnapshot,
   fetchBirdWeatherSnapshot,

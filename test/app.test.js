@@ -10,9 +10,10 @@ const { encode4BitGrayscalePng, quantize4Bit } = require('../src/png4bit');
 const { encode2BitGrayscalePng, quantize2Bit } = require('../src/png2bit');
 const { computeSolarTimes, formatDecimalHour } = require('../src/solar');
 const { Store, DEFAULT_PROFILES, normalizeStationIds, extractStationId, normalizeProfile } = require('../src/store');
-const { buildSnapshotQuery, buildSnapshotFromGraphql, buildAnnualSnapshotFromGraphql, selectAnnualSpecies, applyYardModeToSnapshot, isBatSpecies } = require('../src/birdweather');
+const { buildSnapshotQuery, buildSnapshotFromGraphql, buildAnnualSnapshotFromGraphql, selectAnnualSpecies, selectJournalLedgerSpecies, applyYardModeToSnapshot, isBatSpecies } = require('../src/birdweather');
 const { buildCompactLifeListIndex } = require('../src/meApi');
 const { renderSnapshotToPng, WIDTH, HEIGHT, OG_WIDTH, OG_HEIGHT } = require('../src/renderers');
+const { getHeaderHighlightCounts, getYardBadge } = require('../src/renderers/common');
 const { createApp, parseConfigFromQuery } = require('../src/server');
 
 function makeSampleRawGraphql() {
@@ -250,11 +251,13 @@ test('dialOrientation is always noon_top and minProbability normalizes cleanly',
   assert.equal(parsed.minProbability, 0.25);
   assert.equal(parsed.name, '');
   assert.equal(parsed.featuredMinDetections, 2);
+  assert.equal(parsed.journalRarePromote, 4);
   assert.equal(parsed.showSensors, false);
 
-  const named = parseConfigFromQuery({ name: 'DeLaveaga Yard', featuredMinDetections: '4', showSensors: 'true' });
+  const named = parseConfigFromQuery({ name: 'DeLaveaga Yard', featuredMinDetections: '4', journalRarePromote: '0', showSensors: 'true' });
   assert.equal(named.name, 'DeLaveaga Yard');
   assert.equal(named.featuredMinDetections, 4);
+  assert.equal(named.journalRarePromote, 0);
   assert.equal(named.showSensors, true);
 
   // Even legacy saved profiles on disk with midnight_top normalize to noon_top when read
@@ -319,6 +322,66 @@ test('applyYardModeToSnapshot supports highlight, prioritize, rare_only, and off
   assert.equal(oneDetFeat.featuredSpecies.commonName, 'Varied Thrush'); // 1+ allows the 1-detection lifer
   const highDetFeat = applyYardModeToSnapshot(flukeSnap, 'highlight', null, { featuredMinDetections: 50 });
   assert.equal(highDetFeat.featuredSpecies.commonName, 'Chestnut-backed Chickadee'); // 140 detections
+});
+
+test('selectJournalLedgerSpecies promotes rare/uncommon birds meeting minDetections up to cap', () => {
+  const species = [
+    // Top 6 (row #6 is already RARE)
+    { id: 'c1', commonName: 'Common 1', count: 100, yardTier: 0, allTimeCount: 50000 },
+    { id: 'c2', commonName: 'Common 2', count: 90, yardTier: 0, allTimeCount: 40000 },
+    { id: 'c3', commonName: 'Common 3', count: 80, yardTier: 0, allTimeCount: 30000 },
+    { id: 'c4', commonName: 'Common 4', count: 70, yardTier: 0, allTimeCount: 20000 },
+    { id: 'c5', commonName: 'Common 5', count: 60, yardTier: 0, allTimeCount: 15000 },
+    { id: 'rTop', commonName: 'Top Rare', count: 50, yardTier: 2, allTimeCount: 40 },
+    // Tail below ledgerMax=6: 5 eligible rare/uncommon (>=2 det) + 1 single-call fluke + 1 common
+    { id: 'cTail', commonName: 'Common Tail', count: 20, yardTier: 0, allTimeCount: 10000 },
+    { id: 'u1', commonName: 'Uncommon 1', count: 8, yardTier: 1, allTimeCount: 500 },
+    { id: 'r1', commonName: 'Rare 1', count: 6, yardTier: 2, allTimeCount: 25 },
+    { id: 'r2', commonName: 'Rare 2', count: 5, yardTier: 2, allTimeCount: 12 },
+    { id: 'l1', commonName: 'Lifer 1', count: 3, yardTier: 4, allTimeCount: 3 },
+    { id: 'u2', commonName: 'Uncommon 2', count: 2, yardTier: 1, allTimeCount: 400 },
+    { id: 'fluke', commonName: 'Single Fluke', count: 1, yardTier: 4, allTimeCount: 1 },
+  ];
+
+  // Default cap 4: promotes Lifer 1, Rare 2, Rare 1, Uncommon 2 (lower allTime than Uncommon 1), preserves rTop, skips Single Fluke
+  const res = selectJournalLedgerSpecies(species, 6, { minDetections: 2, maxPromoted: 4, yardMode: 'highlight' });
+  assert.equal(res.ledgerList.length, 6);
+  assert.equal(res.promotedCount, 4);
+  const ids = res.ledgerList.map((s) => s.id);
+  assert.ok(ids.includes('c1'));
+  assert.ok(ids.includes('rTop'), 'must not evict highlight already in top rows');
+  assert.ok(ids.includes('l1'));
+  assert.ok(ids.includes('r2'));
+  assert.ok(ids.includes('r1'));
+  assert.ok(ids.includes('u2'));
+  assert.ok(!ids.includes('fluke'), 'must skip highlights below minDetections');
+  assert.equal(res.ledgerList.length + res.overflowList.length, species.length);
+
+  // Custom cap 2
+  const cap2 = selectJournalLedgerSpecies(species, 6, { minDetections: 2, maxPromoted: 2, yardMode: 'highlight' });
+  assert.equal(cap2.promotedCount, 2);
+  assert.deepEqual(
+    cap2.ledgerList.map((s) => s.id),
+    ['c1', 'c2', 'c3', 'rTop', 'l1', 'r2']
+  );
+
+  // Cap 0 disables promotion
+  const cap0 = selectJournalLedgerSpecies(species, 6, { minDetections: 2, maxPromoted: 0, yardMode: 'highlight' });
+  assert.equal(cap0.promotedCount, 0);
+  assert.deepEqual(
+    cap0.ledgerList.map((s) => s.id),
+    ['c1', 'c2', 'c3', 'c4', 'c5', 'rTop']
+  );
+
+  // Header highlight counts only include species meeting featuredMinDetections,
+  // while ledger row badges still label 1-detection rare birds
+  const oneCallRare = { id: 'gad', commonName: 'Gadwall', count: 1, isYardRare: true, yardTier: 2 };
+  const twoCallRare = { id: 'egret', commonName: 'Great Egret', count: 2, isYardRare: true, yardTier: 2 };
+  const hdrSnap = { species: [oneCallRare, twoCallRare], featuredMinDetections: 2 };
+  assert.equal(getHeaderHighlightCounts(hdrSnap, { featuredMinDetections: 2 }).yr, 1);
+  assert.equal(getHeaderHighlightCounts(hdrSnap, { featuredMinDetections: 3 }).yr, 0);
+  assert.equal(getHeaderHighlightCounts(hdrSnap, { featuredMinDetections: 1 }).yr, 2);
+  assert.equal(getYardBadge(oneCallRare).compact, 'RARE');
 });
 
 test('all 4 views render valid 1872x1404 PNGs in both E-Ink (4-bit) and Color modes', async () => {

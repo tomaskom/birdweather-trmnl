@@ -145,9 +145,15 @@
         </label>
 
         <label class="field">
-          <span>Featured Photo Min Detections: <strong id="featured-min-det-val">2+</strong></span>
+          <span>Min Detections (Featured &amp; Promoted): <strong id="featured-min-det-val">2+</strong></span>
           <input type="range" id="input-featured-min-det" min="1" max="20" step="1" value="2">
-          <small>Requires at least this many detections before featuring a bird photo (2+ skips 1-call flukes).</small>
+          <small>Minimum detections required to feature a photo or promote a rare/uncommon bird onto the Naturalist list.</small>
+        </label>
+
+        <label class="field">
+          <span>Max Promoted Rare/Uncommon: <strong id="journal-promote-val">4</strong></span>
+          <input type="range" id="input-journal-promote" min="0" max="10" step="1" value="4">
+          <small>Caps how many rare/uncommon birds from below the cutoff are promoted onto the Naturalist list (0 = off).</small>
         </label>
 
         <label class="field">
@@ -220,6 +226,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=11"></script>
+  <script src="/app.js?v=12"></script>
 </body>
 </html>

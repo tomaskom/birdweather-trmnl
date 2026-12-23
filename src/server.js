@@ -322,9 +322,22 @@ function createApp(store = new Store(), deps = {}) {
 
 if (require.main === module) {
   const app = createApp();
-  app.listen(PORT, () => {
-    console.log(`birdweather-trmnl listening on http://localhost:${PORT}`);
+  const server = app.listen(PORT, '0.0.0.0', () => {
+    console.log(`birdweather-trmnl listening on http://0.0.0.0:${PORT}`);
   });
+
+  let shuttingDown = false;
+  const shutdown = (signal) => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    console.log(`Received ${signal}, shutting down gracefully...`);
+    server.close(() => process.exit(0));
+    // Force clean exit if keep-alive sockets linger past 5s
+    setTimeout(() => process.exit(0), 5000).unref();
+  };
+
+  process.on('SIGTERM', () => shutdown('SIGTERM'));
+  process.on('SIGINT', () => shutdown('SIGINT'));
 }
 
 module.exports = {

@@ -159,12 +159,10 @@
     const id = encodeURIComponent(state.currentProfileId || 'delaveaga');
     const base = state.publicBaseUrl;
     const isOg = state.device === 'og';
-    const needsDeviceQuery = state.device !== state.savedDevice;
+    const viewId = els.inputView.value || 'journal';
 
-    const redirectQs = needsDeviceQuery ? `?device=${state.device}` : '';
-    const aliasQs = needsDeviceQuery ? `?mode=eink&device=${state.device}` : '?mode=eink';
-    els.urlRedirect.textContent = `${base}/api/trmnl/redirect/${id}${redirectQs}`;
-    els.urlAlias.textContent = `${base}/api/render/${id}.png${aliasQs}`;
+    els.urlRedirect.textContent = `${base}/api/trmnl/redirect/${id}?device=${state.device}&view=${encodeURIComponent(viewId)}`;
+    els.urlAlias.textContent = `${base}/api/render/${id}.png?mode=eink&device=${state.device}&view=${encodeURIComponent(viewId)}`;
 
     if (els.endpointsTitle) {
       els.endpointsTitle.textContent = isOg ? 'TRMNL OG Endpoints' : 'TRMNL X Endpoints';
@@ -176,8 +174,8 @@
     }
     if (els.endpointNote) {
       els.endpointNote.innerHTML = isOg
-        ? 'TRMNL OG renders at native <strong>800×480</strong> (2-bit / 4-shade grayscale, &lt;90 KB). Native OG layouts are active for <strong>Field Journal</strong> &amp; <strong>Annual Ridgeline</strong>; save profile to lock OG as default.'
-        : 'TRMNL X renders at native <strong>1872×1404</strong> (4-bit / 16-level grayscale). Switch to <strong>TRMNL OG</strong> above for native <strong>800×480</strong> (2-bit) or append <code>?device=og</code> to any URL.';
+        ? 'TRMNL OG renders at native <strong>800×480</strong> (2-bit / 4-shade grayscale, &lt;90 KB). Use <strong>Copy OG URL</strong> on any chart card to add multiple views/stations to your TRMNL playlist.'
+        : 'TRMNL X renders at native <strong>1872×1404</strong> (4-bit / 16-level grayscale). Use <strong>Copy X URL</strong> on any chart card—or switch to <strong>TRMNL OG</strong> above—to mix stations and views across devices.';
     }
   }
 
@@ -362,8 +360,11 @@
         <p>${viewMeta.description}</p>
       </div>
       <div class="view-card-actions">
-        <button type="button" class="btn-mini ${isSelected ? 'active-pick' : ''}" data-action="pick">
-          ${isSelected ? `✓ ${deviceLabel} Pick` : `Use for ${deviceLabel}`}
+        <button type="button" class="btn-mini active-pick" data-action="copy-redirect" title="Copy TRMNL Cloud Redirect plugin URL for this station, device, and chart">
+          Copy ${isOg ? 'OG' : 'X'} URL
+        </button>
+        <button type="button" class="btn-mini" data-action="pick" title="Set as this profile's default chart">
+          ${isSelected ? '✓ Default' : 'Set Default'}
         </button>
         ${!isSpotlight ? '<button type="button" class="btn-mini" data-action="zoom">Spotlight</button>' : ''}
         <a class="btn-mini" target="_blank" rel="noopener" href="${buildRenderUrl(viewMeta.id, state.renderMode === 'color' ? 'color' : 'eink')}">${dimLabel} ↗</a>
@@ -416,11 +417,25 @@
     `;
     card.appendChild(foot);
 
+    head.querySelector('[data-action="copy-redirect"]').addEventListener('click', async () => {
+      const id = encodeURIComponent(state.currentProfileId || 'delaveaga');
+      const url = `${state.publicBaseUrl}/api/trmnl/redirect/${id}?device=${state.device}&view=${encodeURIComponent(viewMeta.id)}`;
+      try {
+        await navigator.clipboard.writeText(url);
+        const profileName = els.inputName.value.trim() || state.currentProfileId || 'profile';
+        const suffix = state.dirty ? ' (remember to Save Profile for unsaved edits)' : '';
+        showToast(`Copied ${deviceLabel} Redirect URL: ${profileName} · ${viewMeta.shortName}${suffix}`);
+      } catch {
+        window.prompt(`Copy ${deviceLabel} Redirect URL:`, url);
+      }
+    });
+
     head.querySelector('[data-action="pick"]').addEventListener('click', () => {
       els.inputView.value = viewMeta.id;
       syncDirtyState();
+      updateEndpointUrls();
       renderStage();
-      showToast(`Selected "${viewMeta.shortName}" — click Save Profile to lock for TRMNL X`);
+      showToast(`Set "${viewMeta.shortName}" as default — click Save Profile to store`);
     });
 
     const zoomBtn = head.querySelector('[data-action="zoom"]');
@@ -436,6 +451,7 @@
     state.layout = 'spotlight';
     updateSegmentedUI(els.layoutToggle, 'layout', 'spotlight');
     syncDirtyState();
+    updateEndpointUrls();
     renderStage();
   }
 
@@ -462,6 +478,7 @@
         b.addEventListener('click', () => {
           els.inputView.value = v.id;
           syncDirtyState();
+          updateEndpointUrls();
           renderStage();
         });
         tabs.appendChild(b);
@@ -557,6 +574,7 @@
     styleInputs.forEach((el) => {
       el.addEventListener('change', () => {
         syncDirtyState();
+        updateEndpointUrls();
         scheduleRefresh(false);
       });
     });

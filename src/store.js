@@ -8,12 +8,14 @@ const DEFAULT_PROFILES = {
     id: 'delaveaga',
     name: 'DeLaveaga Yard',
     stationIds: ['7795'],
+    device: 'x',
     view: 'orbital',
     mode: 'eink',
     periodHours: 24,
     maxSpecies: 24,
     minConfidence: 0.7,
     minProbability: 0,
+    featuredMinDetections: 2,
     classification: 'all',
     yardMode: 'highlight',
     annualCast: 'balanced',
@@ -29,12 +31,14 @@ const DEFAULT_PROFILES = {
     id: 'bella-rose',
     name: 'Bella Rose (Bat PUC)',
     stationIds: ['31818'],
+    device: 'x',
     view: 'orbital',
     mode: 'eink',
     periodHours: 24,
     maxSpecies: 24,
     minConfidence: 0.7,
     minProbability: 0,
+    featuredMinDetections: 2,
     classification: 'all',
     yardMode: 'highlight',
     annualCast: 'balanced',
@@ -50,12 +54,14 @@ const DEFAULT_PROFILES = {
     id: 'all-pucs',
     name: 'All PUCs Combined',
     stationIds: ['7795', '31818'],
+    device: 'x',
     view: 'orbital',
     mode: 'eink',
     periodHours: 24,
     maxSpecies: 24,
     minConfidence: 0.7,
     minProbability: 0,
+    featuredMinDetections: 2,
     classification: 'all',
     yardMode: 'highlight',
     annualCast: 'balanced',
@@ -116,8 +122,9 @@ function normalizeProfile(id, raw = {}) {
 
   return {
     id: cleanId || 'delaveaga',
-    name: String(raw.name || cleanId || 'BirdWeather').trim().slice(0, 60),
+    name: String(raw.name || (cleanId && cleanId !== 'custom' ? cleanId : '')).trim().slice(0, 60),
     stationIds: stationIds.length ? stationIds : ['7795'],
+    device: raw.device === 'og' ? 'og' : 'x',
     view: validViews.includes(raw.view) ? raw.view : 'orbital',
     mode: validModes.includes(raw.mode) ? raw.mode : 'eink',
     periodHours: Math.max(6, Math.min(720, Number(raw.periodHours) || 24)),
@@ -135,6 +142,11 @@ function normalizeProfile(id, raw = {}) {
       // Accept either 0..1 (e.g. 0.15) or 1..95 percentage
       const norm = n > 1 ? n / 100 : n;
       return Math.max(0, Math.min(0.95, Math.round(norm * 100) / 100));
+    })(),
+    featuredMinDetections: (() => {
+      const n = Number(raw.featuredMinDetections);
+      if (!Number.isFinite(n) || n < 1) return 2;
+      return Math.max(1, Math.min(50, Math.round(n)));
     })(),
     classification: validClasses.includes(raw.classification) ? raw.classification : 'all',
     yardMode: validYardModes.includes(raw.yardMode) ? raw.yardMode : 'highlight',
@@ -186,7 +198,11 @@ class Store {
     const all = this._readJson(this.profilesPath, DEFAULT_PROFILES);
     return Object.values(all).map((p) => ({
       ...p,
+      device: p.device === 'og' ? 'og' : 'x',
       minProbability: Number.isFinite(Number(p.minProbability)) ? Number(p.minProbability) : 0,
+      featuredMinDetections: Number.isFinite(Number(p.featuredMinDetections)) && Number(p.featuredMinDetections) >= 1
+        ? Math.round(Number(p.featuredMinDetections))
+        : 2,
       dialOrientation: 'noon_top',
     }));
   }
@@ -197,7 +213,11 @@ class Store {
     if (!p) return null;
     return {
       ...p,
+      device: p.device === 'og' ? 'og' : 'x',
       minProbability: Number.isFinite(Number(p.minProbability)) ? Number(p.minProbability) : 0,
+      featuredMinDetections: Number.isFinite(Number(p.featuredMinDetections)) && Number(p.featuredMinDetections) >= 1
+        ? Math.round(Number(p.featuredMinDetections))
+        : 2,
       dialOrientation: 'noon_top',
     };
   }

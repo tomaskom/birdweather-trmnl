@@ -574,6 +574,11 @@ body {
   cursor: zoom-in;
 }
 
+.preview-frame.device-og img,
+.compare-pair.device-og .compare-col img {
+  aspect-ratio: 5 / 3;
+}
+
 .view-card-foot {
   display: flex;
   justify-content: space-between;

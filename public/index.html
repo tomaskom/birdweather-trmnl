@@ -4,22 +4,27 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>BirdWeather · TRMNL X Visual Workbench</title>
-  <link rel="stylesheet" href="/styles.css?v=4">
+  <link rel="stylesheet" href="/styles.css?v=5">
 </head>
 <body>
   <header class="topbar">
     <div class="brand">
       <div class="brand-mark">BW</div>
       <div>
-        <h1>BirdWeather · TRMNL X</h1>
-        <p class="subtitle">Visual Workbench &amp; 1872×1404 16-Shade E-Ink Renderer</p>
+        <h1>BirdWeather · TRMNL</h1>
+        <p class="subtitle">Visual Workbench · TRMNL X (1872×1404) &amp; TRMNL OG (800×480)</p>
       </div>
     </div>
 
     <div class="topbar-controls">
+      <div class="segmented" id="device-toggle" role="group" aria-label="Target device">
+        <button type="button" data-device="x" class="active">TRMNL X</button>
+        <button type="button" data-device="og">TRMNL OG</button>
+      </div>
+
       <div class="segmented" id="mode-toggle" role="group" aria-label="Render mode">
         <button type="button" data-mode="color" class="active">Web Color</button>
-        <button type="button" data-mode="eink">TRMNL X E-Ink</button>
+        <button type="button" data-mode="eink">E-Ink</button>
         <button type="button" data-mode="compare">Side-by-Side</button>
       </div>
 
@@ -140,6 +145,12 @@
         </label>
 
         <label class="field">
+          <span>Featured Photo Min Detections: <strong id="featured-min-det-val">2+</strong></span>
+          <input type="range" id="input-featured-min-det" min="1" max="20" step="1" value="2">
+          <small>Requires at least this many detections before featuring a bird photo (2+ skips 1-call flukes).</small>
+        </label>
+
+        <label class="field">
           <span>Max Species Plotted: <strong id="max-species-val">24</strong></span>
           <input type="range" id="input-max-species" min="6" max="28" value="24">
         </label>
@@ -177,7 +188,7 @@
 
       <section class="card">
         <div class="card-head">
-          <h2>TRMNL X Endpoints</h2>
+          <h2 id="endpoints-title">TRMNL X Endpoints</h2>
         </div>
 
         <div class="endpoint">
@@ -189,15 +200,15 @@
         </div>
 
         <div class="endpoint">
-          <span class="endpoint-label">Direct 1872×1404 4-Bit PNG (Alias)</span>
+          <span id="alias-label" class="endpoint-label">Direct 1872×1404 4-Bit PNG (Alias)</span>
           <div class="endpoint-row">
             <code id="url-alias"></code>
             <button type="button" class="btn-copy" data-copy="url-alias">Copy</button>
           </div>
         </div>
 
-        <p class="endpoint-note">
-          TRMNL X renders at native <strong>1872×1404</strong> (4-bit / 16-level grayscale). Click any view in the gallery to inspect full resolution or set it as your TRMNL X screen.
+        <p id="endpoint-note" class="endpoint-note">
+          TRMNL X renders at native <strong>1872×1404</strong> (4-bit / 16-level grayscale). Switch to <strong>TRMNL OG</strong> above for native <strong>800×480</strong> (2-bit / 4-shade grayscale) or append <code>?device=og</code> to any URL.
         </p>
       </section>
     </aside>
@@ -209,6 +220,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=7"></script>
+  <script src="/app.js?v=9"></script>
 </body>
 </html>

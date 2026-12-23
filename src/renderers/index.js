@@ -3,6 +3,7 @@
 const crypto = require('crypto');
 const { WIDTH, HEIGHT } = require('./common');
 const { encode4BitGrayscalePng } = require('../png4bit');
+const { encode2BitGrayscalePng } = require('../png2bit');
 const {
   fetchBirdWeatherSnapshot,
   fetchAnnualSnapshot,
@@ -16,6 +17,20 @@ const { renderMatrixView } = require('./matrix');
 const { renderJournalView } = require('./journal');
 const { renderRidgelineView } = require('./ridgeline');
 const { renderStreamgraphView } = require('./streamgraph');
+const {
+  OG_WIDTH,
+  OG_HEIGHT,
+  renderOgJournalView,
+  renderOgRidgelineView,
+  adaptLargeCanvasToOg,
+} = require('./og');
+
+function getDisplaySpec(device = 'x') {
+  if (device === 'og') {
+    return { device: 'og', width: OG_WIDTH, height: OG_HEIGHT, bitDepth: 2, shades: 4, label: 'TRMNL OG' };
+  }
+  return { device: 'x', width: WIDTH, height: HEIGHT, bitDepth: 4, shades: 16, label: 'TRMNL X' };
+}
 
 const ANNUAL_VIEWS = new Set(['ridgeline', 'streamgraph']);
 
@@ -60,6 +75,24 @@ const VIEW_META = [
 
 async function renderViewToCanvas(snapshot, config = {}, options = {}) {
   const view = config.view || 'orbital';
+  const device = config.device === 'og' ? 'og' : 'x';
+
+  if (device === 'og') {
+    if (view === 'journal') {
+      let featuredImageBuffer = options.featuredImageBuffer || null;
+      const feat = snapshot.featuredSpecies || snapshot.species[0];
+      if (!featuredImageBuffer && feat && (feat.imageUrl || feat.thumbnailUrl)) {
+        featuredImageBuffer = await fetchCachedImageBuffer(feat.imageUrl || feat.thumbnailUrl);
+      }
+      return renderOgJournalView(snapshot, config, { featuredImageBuffer });
+    }
+    if (view === 'ridgeline') {
+      return renderOgRidgelineView(snapshot, config);
+    }
+    const large = await renderViewToCanvas(snapshot, { ...config, device: 'x' }, options);
+    return adaptLargeCanvasToOg(large.canvas, large.ditherRegions, config.mode);
+  }
+
   switch (view) {
     case 'rose':
       return renderRoseView(snapshot, config);
@@ -85,15 +118,20 @@ async function renderViewToCanvas(snapshot, config = {}, options = {}) {
 
 async function renderSnapshotToPng(snapshot, config = {}, options = {}) {
   const mode = config.mode === 'color' ? 'color' : 'eink';
-  const { canvas, ditherRegions } = await renderViewToCanvas(snapshot, { ...config, mode }, options);
+  const device = config.device === 'og' ? 'og' : 'x';
+  const spec = getDisplaySpec(device);
+  const { canvas, ditherRegions } = await renderViewToCanvas(snapshot, { ...config, mode, device }, options);
 
   let pngBuffer;
   if (mode === 'color') {
     pngBuffer = canvas.toBuffer('image/png');
   } else {
     const ctx = canvas.getContext('2d');
-    const imgData = ctx.getImageData(0, 0, WIDTH, HEIGHT);
-    pngBuffer = encode4BitGrayscalePng(imgData.data, WIDTH, HEIGHT, { ditherRegions });
+    const imgData = ctx.getImageData(0, 0, spec.width, spec.height);
+    pngBuffer =
+      device === 'og'
+        ? encode2BitGrayscalePng(imgData.data, spec.width, spec.height, { ditherRegions })
+        : encode4BitGrayscalePng(imgData.data, spec.width, spec.height, { ditherRegions });
   }
 
   const hash = crypto.createHash('sha1').update(pngBuffer).digest('hex').slice(0, 12);
@@ -101,9 +139,10 @@ async function renderSnapshotToPng(snapshot, config = {}, options = {}) {
     pngBuffer,
     hash,
     bytes: pngBuffer.length,
-    width: WIDTH,
-    height: HEIGHT,
-    bitDepth: mode === 'color' ? 8 : 4,
+    width: spec.width,
+    height: spec.height,
+    bitDepth: mode === 'color' ? 8 : spec.bitDepth,
+    device,
     mode,
     view: config.view || 'orbital',
   };
@@ -147,7 +186,9 @@ async function renderForConfig(config = {}, options = {}) {
       };
     }
   } else {
-    snapshot = applyYardModeToSnapshot(baseSnapshot, config.yardMode || 'highlight', lifeListIndex);
+    snapshot = applyYardModeToSnapshot(baseSnapshot, config.yardMode || 'highlight', lifeListIndex, {
+      featuredMinDetections: config.featuredMinDetections,
+    });
   }
 
   const result = await renderSnapshotToPng(snapshot, config, options);
@@ -159,6 +200,9 @@ module.exports = {
   ANNUAL_VIEWS,
   WIDTH,
   HEIGHT,
+  OG_WIDTH,
+  OG_HEIGHT,
+  getDisplaySpec,
   renderViewToCanvas,
   renderSnapshotToPng,
   renderForConfig,

@@ -617,6 +617,26 @@ function buildSnapshotFromGraphql(rawData, opts) {
   };
 }
 
+function pickFeaturedSpecies(yardHighlights, speciesList, minDetections = 2) {
+  const minDet = Math.max(1, Math.round(Number(minDetections) || 2));
+  const hi = Array.isArray(yardHighlights) ? yardHighlights : [];
+  const all = Array.isArray(speciesList) ? speciesList : [];
+
+  const eligibleHi = hi.filter((s) => (s.count || 0) >= minDet);
+  const eligibleAll = all.filter((s) => (s.count || 0) >= minDet);
+
+  return (
+    eligibleHi.find((s) => s.imageUrl || s.thumbnailUrl) ||
+    eligibleHi[0] ||
+    eligibleAll.find((s) => s.imageUrl || s.thumbnailUrl) ||
+    eligibleAll[0] ||
+    hi.find((s) => s.imageUrl || s.thumbnailUrl) ||
+    all.find((s) => s.imageUrl || s.thumbnailUrl) ||
+    all[0] ||
+    null
+  );
+}
+
 /**
  * Apply World Life List (from me-api) + Yard Lifer / Yard Rarity sorting/filtering
  * without mutating the cached snapshot.
@@ -628,9 +648,13 @@ function buildSnapshotFromGraphql(rawData, opts) {
  *   1 = Yard Rare (historically scarce on this PUC)
  *   0 = Regular yard resident
  */
-function applyYardModeToSnapshot(snapshot, yardMode = 'highlight', lifeListIndex = null) {
+function applyYardModeToSnapshot(snapshot, yardMode = 'highlight', lifeListIndex = null, options = {}) {
   if (!snapshot) return snapshot;
   const mode = ['highlight', 'prioritize', 'rare_only', 'off'].includes(yardMode) ? yardMode : 'highlight';
+  const featuredMinDetections = Math.max(
+    1,
+    Math.round(Number(options.featuredMinDetections ?? snapshot.featuredMinDetections) || 2)
+  );
 
   if (mode === 'off') {
     const plainSpecies = snapshot.species.map((s) => ({
@@ -642,10 +666,11 @@ function applyYardModeToSnapshot(snapshot, yardMode = 'highlight', lifeListIndex
       isYardRare: false,
       yardTier: 0,
     }));
-    const featured = plainSpecies.find((s) => s.imageUrl || s.thumbnailUrl) || plainSpecies[0] || null;
+    const featured = pickFeaturedSpecies([], plainSpecies, featuredMinDetections);
     return {
       ...snapshot,
       yardMode: 'off',
+      featuredMinDetections,
       lifeListConnected: Boolean(lifeListIndex?.active),
       lifeListCount: lifeListIndex?.count || 0,
       species: plainSpecies,
@@ -726,16 +751,13 @@ function applyYardModeToSnapshot(snapshot, yardMode = 'highlight', lifeListIndex
     }
   }
 
-  // Promote top highlight (World Lifer -> Yard Lifer -> 1st in 30d -> Yard Rare) to Field Journal portrait
-  let featuredSpecies = snapshot.featuredSpecies;
-  if (yardHighlights.length > 0) {
-    featuredSpecies =
-      yardHighlights.find((s) => s.imageUrl || s.thumbnailUrl) || yardHighlights[0];
-  }
+  // Promote top eligible highlight (requiring >= featuredMinDetections) to Field Journal portrait
+  const featuredSpecies = pickFeaturedSpecies(yardHighlights, nextSpecies, featuredMinDetections);
 
   return {
     ...snapshot,
     yardMode: mode,
+    featuredMinDetections,
     lifeListConnected: hasLifeList,
     lifeListCount: lifeListIndex?.count || 0,
     species: nextSpecies,
@@ -1219,6 +1241,7 @@ module.exports = {
   buildSnapshotFromGraphql,
   buildAnnualSnapshotFromGraphql,
   selectAnnualSpecies,
+  pickFeaturedSpecies,
   applyYardModeToSnapshot,
   fetchBirdWeatherSnapshot,
   fetchAnnualSnapshot,

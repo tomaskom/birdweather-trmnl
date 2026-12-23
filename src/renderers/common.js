@@ -301,7 +301,8 @@ function drawHeader(ctx, snapshot, config, palette, viewSubtitle) {
   ctx.textBaseline = 'alphabetic';
   ctx.textAlign = 'left';
   ctx.font = '700 44px BWSerifBold, BWSansBold';
-  const titleText = snapshot.title || 'BirdWeather';
+  const profileTitle = config.name && config.name.trim().toLowerCase() !== 'custom' ? config.name.trim() : '';
+  const titleText = profileTitle || snapshot.title || 'BirdWeather';
   ctx.fillText(titleText, padX, 58);
 
   const titleW = ctx.measureText(titleText).width;

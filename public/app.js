@@ -6,6 +6,8 @@
     currentProfileId: null,
     views: [],
     publicBaseUrl: window.location.origin,
+    device: 'x',         // 'x' | 'og'
+    savedDevice: 'x',
     renderMode: 'color', // 'color' | 'eink' | 'compare'
     layout: 'gallery',   // 'gallery' | 'spotlight'
     dirty: false,
@@ -30,6 +32,8 @@
     minConfidenceVal: document.getElementById('min-confidence-val'),
     inputMinProbability: document.getElementById('input-min-probability'),
     minProbabilityVal: document.getElementById('min-probability-val'),
+    inputFeaturedMinDet: document.getElementById('input-featured-min-det'),
+    featuredMinDetVal: document.getElementById('featured-min-det-val'),
     inputShowSensors: document.getElementById('input-show-sensors'),
     inputRefreshRate: document.getElementById('input-refresh-rate'),
     btnSave: document.getElementById('btn-save'),
@@ -41,8 +45,12 @@
     yardHighlights: document.getElementById('yard-highlights'),
     urlRedirect: document.getElementById('url-redirect'),
     urlAlias: document.getElementById('url-alias'),
+    endpointsTitle: document.getElementById('endpoints-title'),
+    aliasLabel: document.getElementById('alias-label'),
+    endpointNote: document.getElementById('endpoint-note'),
     galleryContainer: document.getElementById('gallery-container'),
     spotlightContainer: document.getElementById('spotlight-container'),
+    deviceToggle: document.getElementById('device-toggle'),
     modeToggle: document.getElementById('mode-toggle'),
     layoutToggle: document.getElementById('layout-toggle'),
     toast: document.getElementById('toast'),
@@ -68,6 +76,7 @@
     return JSON.stringify({
       id: cfg.id,
       name: cfg.name,
+      device: cfg.device,
       stationIds: cfg.stationIds,
       view: cfg.view,
       periodHours: cfg.periodHours,
@@ -78,6 +87,7 @@
       maxSpecies: cfg.maxSpecies,
       minConfidence: cfg.minConfidence,
       minProbability: cfg.minProbability,
+      featuredMinDetections: cfg.featuredMinDetections,
       showSensors: cfg.showSensors,
       refreshRateSec: cfg.refreshRateSec,
     });
@@ -102,6 +112,7 @@
           return m ? m[1] : s.replace(/^#/, '').trim();
         })
         .filter((s) => /^\d+$/.test(s)),
+      device: state.device === 'og' ? 'og' : 'x',
       view: els.inputView.value,
       mode: state.renderMode === 'color' ? 'color' : 'eink',
       periodHours: Number(els.inputPeriod.value) || 24,
@@ -113,6 +124,7 @@
       maxSpecies: Number(els.inputMaxSpecies.value) || 24,
       minConfidence: (Number(els.inputMinConfidence.value) || 50) / 100,
       minProbability: (Number(els.inputMinProbability.value) || 0) / 100,
+      featuredMinDetections: Number(els.inputFeaturedMinDet.value) || 2,
       showSensors: els.inputShowSensors.checked,
       refreshRateSec: Number(els.inputRefreshRate.value) || 900,
     };
@@ -122,12 +134,15 @@
     const cfg = getFormConfig();
     const qs = new URLSearchParams({
       stationIds: (cfg.stationIds.length ? cfg.stationIds : ['7795']).join(','),
+      name: cfg.name,
+      device: cfg.device,
       view: viewId,
       mode,
       periodHours: String(cfg.periodHours),
       maxSpecies: String(cfg.maxSpecies),
       minConfidence: String(cfg.minConfidence),
       minProbability: String(cfg.minProbability),
+      featuredMinDetections: String(cfg.featuredMinDetections),
       classification: cfg.classification,
       yardMode: cfg.yardMode,
       annualCast: cfg.annualCast,
@@ -143,8 +158,27 @@
   function updateEndpointUrls() {
     const id = encodeURIComponent(state.currentProfileId || 'delaveaga');
     const base = state.publicBaseUrl;
-    els.urlRedirect.textContent = `${base}/api/trmnl/redirect/${id}`;
-    els.urlAlias.textContent = `${base}/api/render/${id}.png?mode=eink`;
+    const isOg = state.device === 'og';
+    const needsDeviceQuery = state.device !== state.savedDevice;
+
+    const redirectQs = needsDeviceQuery ? `?device=${state.device}` : '';
+    const aliasQs = needsDeviceQuery ? `?mode=eink&device=${state.device}` : '?mode=eink';
+    els.urlRedirect.textContent = `${base}/api/trmnl/redirect/${id}${redirectQs}`;
+    els.urlAlias.textContent = `${base}/api/render/${id}.png${aliasQs}`;
+
+    if (els.endpointsTitle) {
+      els.endpointsTitle.textContent = isOg ? 'TRMNL OG Endpoints' : 'TRMNL X Endpoints';
+    }
+    if (els.aliasLabel) {
+      els.aliasLabel.textContent = isOg
+        ? 'Direct 800×480 2-Bit PNG (Alias)'
+        : 'Direct 1872×1404 4-Bit PNG (Alias)';
+    }
+    if (els.endpointNote) {
+      els.endpointNote.innerHTML = isOg
+        ? 'TRMNL OG renders at native <strong>800×480</strong> (2-bit / 4-shade grayscale, &lt;90 KB). Native OG layouts are active for <strong>Field Journal</strong> &amp; <strong>Annual Ridgeline</strong>; save profile to lock OG as default.'
+        : 'TRMNL X renders at native <strong>1872×1404</strong> (4-bit / 16-level grayscale). Switch to <strong>TRMNL OG</strong> above for native <strong>800×480</strong> (2-bit) or append <code>?device=og</code> to any URL.';
+    }
   }
 
   function populateProfileSelect() {
@@ -163,6 +197,9 @@
   function loadProfileIntoForm(profile) {
     if (!profile) return;
     state.currentProfileId = profile.id;
+    state.device = profile.device === 'og' ? 'og' : 'x';
+    state.savedDevice = state.device;
+    updateSegmentedUI(els.deviceToggle, 'device', state.device);
     els.profileSelect.value = profile.id;
     els.inputName.value = profile.name || profile.id;
     els.inputStations.value = (profile.stationIds || ['7795']).join(', ');
@@ -180,6 +217,9 @@
     const probPct = Math.round(((profile.minProbability ?? 0) > 1 ? profile.minProbability : (profile.minProbability ?? 0) * 100));
     els.inputMinProbability.value = String(Math.max(0, Math.min(95, probPct)));
     els.minProbabilityVal.textContent = `${els.inputMinProbability.value}%`;
+    const featMin = Math.max(1, Math.min(20, Math.round(Number(profile.featuredMinDetections) || 2)));
+    els.inputFeaturedMinDet.value = String(featMin);
+    els.featuredMinDetVal.textContent = `${featMin}+`;
     els.inputShowSensors.checked = profile.showSensors !== false;
     els.inputRefreshRate.value = String(profile.refreshRateSec || 900);
     state.savedFingerprint = getComparableConfigJson();
@@ -273,6 +313,7 @@
       classification: cfg.classification,
       minConfidence: String(cfg.minConfidence),
       minProbability: String(cfg.minProbability),
+      featuredMinDetections: String(cfg.featuredMinDetections),
       yardMode: cfg.yardMode,
     });
     if (forceRefresh) qs.set('refresh', '1');
@@ -306,6 +347,10 @@
   function createViewCard(viewMeta, isSpotlight = false) {
     const activeView = els.inputView.value;
     const isSelected = activeView === viewMeta.id;
+    const isOg = state.device === 'og';
+    const dimLabel = isOg ? '800×480' : '1872×1404';
+    const deviceLabel = isOg ? 'TRMNL OG' : 'TRMNL X';
+    const einkSpec = isOg ? '2-bit Grayscale PNG (4 shades)' : '4-bit Grayscale PNG (16 shades)';
     const card = document.createElement('article');
     card.className = `view-card${isSelected ? ' selected' : ''}`;
 
@@ -318,17 +363,17 @@
       </div>
       <div class="view-card-actions">
         <button type="button" class="btn-mini ${isSelected ? 'active-pick' : ''}" data-action="pick">
-          ${isSelected ? '✓ TRMNL X Pick' : 'Use for TRMNL X'}
+          ${isSelected ? `✓ ${deviceLabel} Pick` : `Use for ${deviceLabel}`}
         </button>
         ${!isSpotlight ? '<button type="button" class="btn-mini" data-action="zoom">Spotlight</button>' : ''}
-        <a class="btn-mini" target="_blank" rel="noopener" href="${buildRenderUrl(viewMeta.id, state.renderMode === 'color' ? 'color' : 'eink')}">1872×1404 ↗</a>
+        <a class="btn-mini" target="_blank" rel="noopener" href="${buildRenderUrl(viewMeta.id, state.renderMode === 'color' ? 'color' : 'eink')}">${dimLabel} ↗</a>
       </div>
     `;
     card.appendChild(head);
 
     if (state.renderMode === 'compare') {
       const pair = document.createElement('div');
-      pair.className = 'compare-pair';
+      pair.className = `compare-pair${isOg ? ' device-og' : ''}`;
       const colorUrl = buildRenderUrl(viewMeta.id, 'color');
       const einkUrl = buildRenderUrl(viewMeta.id, 'eink');
       pair.innerHTML = `
@@ -337,8 +382,8 @@
           <img src="${colorUrl}" alt="${viewMeta.name} (Web Color)" class="loading">
         </div>
         <div class="compare-col">
-          <span>TRMNL X · 16-Shade E-Ink</span>
-          <img src="${einkUrl}" alt="${viewMeta.name} (TRMNL X E-Ink)" class="loading">
+          <span>${deviceLabel} · ${isOg ? '4-Shade' : '16-Shade'} E-Ink</span>
+          <img src="${einkUrl}" alt="${viewMeta.name} (${deviceLabel} E-Ink)" class="loading">
         </div>
       `;
       pair.querySelectorAll('img').forEach((img) => {
@@ -350,7 +395,7 @@
       card.appendChild(pair);
     } else {
       const frame = document.createElement('div');
-      frame.className = `preview-frame${state.renderMode === 'eink' ? ' eink-bezel' : ''}`;
+      frame.className = `preview-frame${state.renderMode === 'eink' ? ' eink-bezel' : ''}${isOg ? ' device-og' : ''}`;
       const img = document.createElement('img');
       img.className = 'loading';
       img.alt = viewMeta.name;
@@ -366,8 +411,8 @@
     const foot = document.createElement('div');
     foot.className = 'view-card-foot';
     foot.innerHTML = `
-      <span>1872 × 1404 (4:3 TRMNL X)</span>
-      <span>${state.renderMode === 'eink' ? '4-bit Grayscale PNG (16 shades)' : state.renderMode === 'compare' ? 'Color vs 4-bit E-Ink' : 'Web Color Preview'}</span>
+      <span>${isOg ? '800 × 480 (5:3 TRMNL OG)' : '1872 × 1404 (4:3 TRMNL X)'}</span>
+      <span>${state.renderMode === 'eink' ? einkSpec : state.renderMode === 'compare' ? `Color vs ${isOg ? '2-bit' : '4-bit'} E-Ink` : 'Web Color Preview'}</span>
     `;
     card.appendChild(foot);
 
@@ -447,6 +492,19 @@
   }
 
   function wireEvents() {
+    els.deviceToggle.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-device]');
+      if (!btn) return;
+      const next = btn.dataset.device === 'og' ? 'og' : 'x';
+      if (next === state.device) return;
+      state.device = next;
+      updateSegmentedUI(els.deviceToggle, 'device', state.device);
+      syncDirtyState();
+      updateEndpointUrls();
+      state.cacheBust = Date.now();
+      renderStage();
+    });
+
     els.modeToggle.addEventListener('click', (e) => {
       const btn = e.target.closest('button[data-mode]');
       if (!btn) return;
@@ -517,6 +575,12 @@
 
     els.inputMinProbability.addEventListener('input', () => {
       els.minProbabilityVal.textContent = `${els.inputMinProbability.value}%`;
+      syncDirtyState();
+      scheduleRefresh(true);
+    });
+
+    els.inputFeaturedMinDet.addEventListener('input', () => {
+      els.featuredMinDetVal.textContent = `${els.inputFeaturedMinDet.value}+`;
       syncDirtyState();
       scheduleRefresh(true);
     });

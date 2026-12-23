@@ -7,11 +7,12 @@ const os = require('os');
 const path = require('path');
 
 const { encode4BitGrayscalePng, quantize4Bit } = require('../src/png4bit');
+const { encode2BitGrayscalePng, quantize2Bit } = require('../src/png2bit');
 const { computeSolarTimes, formatDecimalHour } = require('../src/solar');
 const { Store, DEFAULT_PROFILES, normalizeStationIds, extractStationId, normalizeProfile } = require('../src/store');
 const { buildSnapshotQuery, buildSnapshotFromGraphql, buildAnnualSnapshotFromGraphql, selectAnnualSpecies, applyYardModeToSnapshot, isBatSpecies } = require('../src/birdweather');
 const { buildCompactLifeListIndex } = require('../src/meApi');
-const { renderSnapshotToPng, WIDTH, HEIGHT } = require('../src/renderers');
+const { renderSnapshotToPng, WIDTH, HEIGHT, OG_WIDTH, OG_HEIGHT } = require('../src/renderers');
 const { createApp, parseConfigFromQuery } = require('../src/server');
 
 function makeSampleRawGraphql() {
@@ -124,6 +125,30 @@ test('encode4BitGrayscalePng produces valid 4-bit grayscale PNG (colorType=0, bi
   assert.equal(png[25], 0);
 });
 
+test('encode2BitGrayscalePng produces valid 2-bit grayscale PNG (colorType=0, bitDepth=2) with selective dithering', () => {
+  assert.equal(quantize2Bit(0), 0);
+  assert.equal(quantize2Bit(85), 1);
+  assert.equal(quantize2Bit(170), 2);
+  assert.equal(quantize2Bit(255), 3);
+
+  const w = 32;
+  const h = 16;
+  const rgba = Buffer.alloc(w * h * 4);
+  for (let i = 0; i < w * h; i++) {
+    const v = Math.floor((i / (w * h)) * 255);
+    rgba[i * 4] = v;
+    rgba[i * 4 + 1] = v;
+    rgba[i * 4 + 2] = v;
+    rgba[i * 4 + 3] = 255;
+  }
+  const png = encode2BitGrayscalePng(rgba, w, h, { ditherRegions: [{ x: 4, y: 2, w: 12, h: 10 }] });
+  assert.deepEqual(png.subarray(0, 8), Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]));
+  assert.equal(png.readUInt32BE(16), w);
+  assert.equal(png.readUInt32BE(20), h);
+  assert.equal(png[24], 2);
+  assert.equal(png[25], 0);
+});
+
 test('computeSolarTimes returns realistic Santa Cruz winter sunrise & sunset', () => {
   const dec19 = new Date('2026-12-19T18:00:00Z');
   const solar = computeSolarTimes(36.993, -122.0066, dec19, 'America/Los_Angeles');
@@ -223,6 +248,12 @@ test('dialOrientation is always noon_top and minProbability normalizes cleanly',
   const parsed = parseConfigFromQuery({ dialOrientation: 'midnight_top', minProbability: '0.25' });
   assert.equal(parsed.dialOrientation, 'noon_top');
   assert.equal(parsed.minProbability, 0.25);
+  assert.equal(parsed.name, '');
+  assert.equal(parsed.featuredMinDetections, 2);
+
+  const named = parseConfigFromQuery({ name: 'DeLaveaga Yard', featuredMinDetections: '4' });
+  assert.equal(named.name, 'DeLaveaga Yard');
+  assert.equal(named.featuredMinDetections, 4);
 
   // Even legacy saved profiles on disk with midnight_top normalize to noon_top when read
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-orient-test-'));
@@ -271,6 +302,21 @@ test('applyYardModeToSnapshot supports highlight, prioritize, rare_only, and off
   assert.equal(withWorld.species[0].isWorldLifer, true);
   assert.equal(withWorld.species[1].commonName, 'Varied Thrush'); // Yard Lifer (Tier 3)
   assert.equal(withWorld.featuredSpecies.commonName, "Anna's Hummingbird");
+
+  // featuredMinDetections skips 1-detection flukes by default (2+) and honors custom thresholds
+  const flukeRaw = makeSampleRawGraphql();
+  const thrushTop = flukeRaw.topSpecies.find((r) => r.speciesId === '777');
+  thrushTop.count = 1;
+  flukeRaw.monthSpecies.find((r) => r.speciesId === '777').count = 1;
+  flukeRaw.allTimeSpecies.find((r) => r.speciesId === '777').count = 1;
+  flukeRaw.timeOfDayDetectionCounts.find((r) => r.speciesId === '777').bins = [{ key: 7, count: 1 }];
+  const flukeSnap = buildSnapshotFromGraphql(flukeRaw, { stationIds: ['7795'], periodHours: 24 });
+  const defFeat = applyYardModeToSnapshot(flukeSnap, 'highlight', null, { featuredMinDetections: 2 });
+  assert.equal(defFeat.featuredSpecies.commonName, 'Canada Goose'); // 3 detections beats 1-detection fluke
+  const oneDetFeat = applyYardModeToSnapshot(flukeSnap, 'highlight', null, { featuredMinDetections: 1 });
+  assert.equal(oneDetFeat.featuredSpecies.commonName, 'Varied Thrush'); // 1+ allows the 1-detection lifer
+  const highDetFeat = applyYardModeToSnapshot(flukeSnap, 'highlight', null, { featuredMinDetections: 50 });
+  assert.equal(highDetFeat.featuredSpecies.commonName, 'Chestnut-backed Chickadee'); // 140 detections
 });
 
 test('all 4 views render valid 1872x1404 PNGs in both E-Ink (4-bit) and Color modes', async () => {
@@ -342,6 +388,30 @@ test('annual ridgeline and streamgraph views render valid 1872x1404 PNGs in both
     const color = await renderSnapshotToPng(annualSnap, { view, mode: 'color', maxSpecies: 14 });
     assert.equal(color.pngBuffer.readUInt32BE(16), WIDTH);
   }
+
+  // Native 800x480 2-bit TRMNL OG rendering for Journal, Ridgeline, and adapted views (<90 KB)
+  const dailySnap = applyYardModeToSnapshot(
+    buildSnapshotFromGraphql(makeSampleRawGraphql(), { stationIds: ['7795'], periodHours: 24 }),
+    'highlight'
+  );
+  for (const view of ['journal', 'orbital']) {
+    const ogEink = await renderSnapshotToPng(dailySnap, { device: 'og', view, mode: 'eink', maxSpecies: 14 });
+    assert.equal(ogEink.device, 'og');
+    assert.equal(ogEink.width, OG_WIDTH);
+    assert.equal(ogEink.height, OG_HEIGHT);
+    assert.equal(ogEink.pngBuffer.readUInt32BE(16), 800);
+    assert.equal(ogEink.pngBuffer.readUInt32BE(20), 480);
+    assert.equal(ogEink.pngBuffer[24], 2);
+    assert.equal(ogEink.pngBuffer[25], 0);
+    assert.ok(ogEink.bytes < 90000, `OG ${view} PNG too large: ${ogEink.bytes} bytes`);
+  }
+
+  const ogRidge = await renderSnapshotToPng(annualSnap, { device: 'og', view: 'ridgeline', mode: 'eink', maxSpecies: 14 });
+  assert.equal(ogRidge.width, 800);
+  assert.equal(ogRidge.height, 480);
+  assert.equal(ogRidge.pngBuffer[24], 2);
+  assert.equal(ogRidge.pngBuffer[25], 0);
+  assert.ok(ogRidge.bytes < 90000, `OG ridgeline PNG too large: ${ogRidge.bytes} bytes`);
 });
 
 test('Express routes serve profiles, PNGs, TRMNL Redirect JSON, and BYOS display JSON', async () => {
@@ -388,6 +458,19 @@ test('Express routes serve profiles, PNGs, TRMNL Redirect JSON, and BYOS display
     const buf = Buffer.from(await pngRes.arrayBuffer());
     assert.equal(buf.readUInt32BE(16), 1872);
     assert.equal(buf[24], 4);
+
+    // TRMNL OG override on redirect & render endpoints
+    const ogRedirect = await fetch(`${base}/api/trmnl/redirect/delaveaga?device=og&view=journal`).then((r) => r.json());
+    assert.ok(ogRedirect.url.includes('device=og'));
+    const ogPngRes = await fetch(`${base}/api/render/delaveaga.png?device=og&view=journal&mode=eink`);
+    assert.equal(ogPngRes.status, 200);
+    assert.equal(ogPngRes.headers.get('x-trmnl-device'), 'og');
+    assert.equal(ogPngRes.headers.get('x-trmnl-bitdepth'), '2');
+    const ogBuf = Buffer.from(await ogPngRes.arrayBuffer());
+    assert.equal(ogBuf.readUInt32BE(16), 800);
+    assert.equal(ogBuf.readUInt32BE(20), 480);
+    assert.equal(ogBuf[24], 2);
+    assert.ok(ogBuf.length < 90000);
 
     const byos = await fetch(`${base}/api/display`, { headers: { id: 'AA:BB:CC:DD:EE:FF' } }).then((r) => r.json());
     assert.equal(byos.status, 0);

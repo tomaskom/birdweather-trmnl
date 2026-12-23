@@ -7,7 +7,7 @@ const express = require('express');
 const { Store, normalizeStationIds, normalizeProfile, sanitizeProfileId } = require('./store');
 const { fetchBirdWeatherSnapshot, applyYardModeToSnapshot } = require('./birdweather');
 const { fetchMeLifeList } = require('./meApi');
-const { renderForConfig, VIEW_META, WIDTH, HEIGHT } = require('./renderers');
+const { renderForConfig, VIEW_META, WIDTH, HEIGHT, getDisplaySpec } = require('./renderers');
 const { getLocalTimeParts } = require('./solar');
 
 const PORT = Number(process.env.PORT || 3010);
@@ -27,12 +27,15 @@ function parseConfigFromQuery(query = {}, baseProfile = {}) {
     const ids = normalizeStationIds(query.stationIds || query.stationId || query.stations);
     if (ids.length) merged.stationIds = ids;
   }
+  if (query.name) merged.name = String(query.name);
+  if (query.device) merged.device = String(query.device).toLowerCase();
   if (query.view) merged.view = String(query.view);
   if (query.mode) merged.mode = String(query.mode);
   if (query.periodHours != null) merged.periodHours = Number(query.periodHours);
   if (query.maxSpecies != null) merged.maxSpecies = Number(query.maxSpecies);
   if (query.minConfidence != null) merged.minConfidence = Number(query.minConfidence);
   if (query.minProbability != null) merged.minProbability = Number(query.minProbability);
+  if (query.featuredMinDetections != null) merged.featuredMinDetections = Number(query.featuredMinDetections);
   if (query.classification) merged.classification = String(query.classification);
   if (query.yardMode) merged.yardMode = String(query.yardMode);
   if (query.annualCast) merged.annualCast = String(query.annualCast);
@@ -76,6 +79,10 @@ function createApp(store = new Store(), deps = {}) {
     res.json({
       publicBaseUrl: getPublicBaseUrl(req),
       display: { width: WIDTH, height: HEIGHT, bitDepth: 4, device: 'TRMNL X' },
+      devices: {
+        x: getDisplaySpec('x'),
+        og: getDisplaySpec('og'),
+      },
       views: VIEW_META,
     });
   });
@@ -121,7 +128,9 @@ function createApp(store = new Store(), deps = {}) {
       }),
       fetchLifeListFn({ forceRefresh }),
     ]);
-    return applyYardModeToSnapshot(base, config.yardMode, lifeListIndex);
+    return applyYardModeToSnapshot(base, config.yardMode, lifeListIndex, {
+      featuredMinDetections: config.featuredMinDetections,
+    });
   }
 
   app.get('/api/snapshot', async (req, res) => {
@@ -166,6 +175,10 @@ function createApp(store = new Store(), deps = {}) {
       res.setHeader('Cache-Control', 'no-store');
       res.setHeader('X-TRMNL-Hash', result.hash);
       res.setHeader('X-TRMNL-Bytes', String(result.bytes));
+      res.setHeader('X-TRMNL-Device', result.device || 'x');
+      res.setHeader('X-TRMNL-Width', String(result.width));
+      res.setHeader('X-TRMNL-Height', String(result.height));
+      res.setHeader('X-TRMNL-BitDepth', String(result.bitDepth));
       res.setHeader('X-TRMNL-View', result.view);
       res.setHeader('X-TRMNL-Mode', result.mode);
       res.setHeader('X-BW-Detections', String(result.snapshot?.totals?.detections ?? 0));
@@ -195,12 +208,14 @@ function createApp(store = new Store(), deps = {}) {
       const base = getPublicBaseUrl(req);
       const qs = new URLSearchParams({
         stationIds: config.stationIds.join(','),
+        device: config.device,
         view: config.view,
         mode: 'eink',
         periodHours: String(config.periodHours),
         maxSpecies: String(config.maxSpecies),
         minConfidence: String(config.minConfidence),
         minProbability: String(config.minProbability),
+        featuredMinDetections: String(config.featuredMinDetections),
         classification: config.classification,
         yardMode: config.yardMode,
         annualCast: config.annualCast,
@@ -209,8 +224,9 @@ function createApp(store = new Store(), deps = {}) {
         showSensors: String(config.showSensors),
         v: result.hash,
       });
+      if (config.name) qs.set('name', config.name);
       res.json({
-        filename: `bw-${config.view}-${result.hash}`,
+        filename: `bw-${config.device}-${config.view}-${result.hash}`,
         url: `${base}/api/render.png?${qs.toString()}`,
         refresh_rate: config.refreshRateSec,
       });
@@ -228,8 +244,9 @@ function createApp(store = new Store(), deps = {}) {
       const base = getPublicBaseUrl(req);
       const qs = new URLSearchParams({ mode: 'eink', v: result.hash });
       if (req.query.view) qs.set('view', config.view);
+      if (req.query.device) qs.set('device', config.device);
       res.json({
-        filename: `bw-${profile.id}-${config.view}-${result.hash}`,
+        filename: `bw-${profile.id}-${config.device}-${config.view}-${result.hash}`,
         url: `${base}/api/render/${encodeURIComponent(profile.id)}.png?${qs.toString()}`,
         refresh_rate: config.refreshRateSec,
       });

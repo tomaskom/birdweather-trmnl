@@ -426,8 +426,14 @@ function drawHeader(ctx, snapshot, config, palette, viewSubtitle) {
 
 /**
  * Draw consistent bottom PUC environmental & astronomical telemetry bar.
+ * When `config.showSensors` is not enabled, omits the footer completely and
+ * returns a lower `footerTop` so views reclaim and center the vertical space.
  */
 function drawFooter(ctx, snapshot, config, palette) {
+  if (!config.showSensors) {
+    return HEIGHT - 26;
+  }
+
   const padX = 52;
   const footerTop = HEIGHT - 72;
 

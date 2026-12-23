@@ -218,7 +218,7 @@
     const featMin = Math.max(1, Math.min(20, Math.round(Number(profile.featuredMinDetections) || 2)));
     els.inputFeaturedMinDet.value = String(featMin);
     els.featuredMinDetVal.textContent = `${featMin}+`;
-    els.inputShowSensors.checked = profile.showSensors !== false;
+    els.inputShowSensors.checked = Boolean(profile.showSensors);
     els.inputRefreshRate.value = String(profile.refreshRateSec || 900);
     state.savedFingerprint = getComparableConfigJson();
     setDirty(false);

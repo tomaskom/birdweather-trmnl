@@ -52,7 +52,8 @@ async function renderJournalView(snapshot, config = {}, assets = {}) {
   let leftY = headerBottom + 26;
 
   // Featured Visitor Card
-  const plateCardH = 650;
+  const hasFooter = Boolean(config.showSensors);
+  const plateCardH = hasFooter ? 650 : 676;
   roundRectPath(ctx, padX, leftY, leftW, plateCardH, 14);
   ctx.fillStyle = palette.cardBg;
   ctx.fill();
@@ -64,7 +65,7 @@ async function renderJournalView(snapshot, config = {}, assets = {}) {
   const imgX = padX + imgPad;
   const imgY = leftY + imgPad;
   const imgW = leftW - imgPad * 2;
-  const imgH = 420;
+  const imgH = hasFooter ? 420 : 446;
 
   // Photo frame (contain-fit so 400x400 square BirdWeather portraits render cleanly with zero cropping)
   ctx.save();

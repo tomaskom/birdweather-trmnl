@@ -208,8 +208,14 @@ function drawOgHeader(ctx, snapshot, config, palette, viewSubtitle) {
 
 /**
  * Draw compact bottom telemetry bar for 800x480 TRMNL OG.
+ * When `config.showSensors` is not enabled, omits the footer completely and
+ * returns a lower `footerTop` so the frame centers cleanly.
  */
 function drawOgFooter(ctx, snapshot, config, palette) {
+  if (!config.showSensors) {
+    return OG_HEIGHT - 12;
+  }
+
   const padX = 18;
   const footerTop = OG_HEIGHT - 26;
   const cy = footerTop + 14;
@@ -395,10 +401,11 @@ async function renderOgJournalView(snapshot, config = {}, assets = {}) {
 
   // --- LEFT COLUMN: Featured Visitor Plate + Mini 24h Rhythm Dial ---
   const feat = snapshot.featuredSpecies || snapshot.species?.[0] || null;
-  const leftTop = headerBottom + 10;
+  const hasFooter = Boolean(config.showSensors);
+  const leftTop = headerBottom + (hasFooter ? 10 : 12);
   const dialCardH = 114;
   const cardGap = 10;
-  const plateCardH = footerTop - leftTop - dialCardH - cardGap - 8;
+  const plateCardH = footerTop - leftTop - dialCardH - cardGap - (hasFooter ? 8 : 0);
 
   roundRectPath(ctx, padX, leftTop, leftW, plateCardH, 8);
   ctx.fillStyle = palette.cardBg;
@@ -718,9 +725,10 @@ function renderOgRidgelineView(snapshot, config = {}) {
   const plotRight = OG_WIDTH - padX - countW - 8;
   const plotW = plotRight - plotLeft;
 
-  const axisTop = headerBottom + 10;
+  const hasFooter = Boolean(config.showSensors);
+  const axisTop = headerBottom + (hasFooter ? 10 : 14);
   const waveTop = axisTop + 18;
-  const waveBottom = footerTop - 18;
+  const waveBottom = footerTop - (hasFooter ? 18 : 16);
 
   const maxShown = Math.max(6, Math.min(16, Number(config.maxSpecies) || 14));
   const picked = selectAnnualSpecies(snapshot.species || [], maxShown, annualCast);

@@ -250,10 +250,12 @@ test('dialOrientation is always noon_top and minProbability normalizes cleanly',
   assert.equal(parsed.minProbability, 0.25);
   assert.equal(parsed.name, '');
   assert.equal(parsed.featuredMinDetections, 2);
+  assert.equal(parsed.showSensors, false);
 
-  const named = parseConfigFromQuery({ name: 'DeLaveaga Yard', featuredMinDetections: '4' });
+  const named = parseConfigFromQuery({ name: 'DeLaveaga Yard', featuredMinDetections: '4', showSensors: 'true' });
   assert.equal(named.name, 'DeLaveaga Yard');
   assert.equal(named.featuredMinDetections, 4);
+  assert.equal(named.showSensors, true);
 
   // Even legacy saved profiles on disk with midnight_top normalize to noon_top when read
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-orient-test-'));

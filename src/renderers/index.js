@@ -21,6 +21,18 @@ const ANNUAL_VIEWS = new Set(['ridgeline', 'streamgraph']);
 
 const VIEW_META = [
   {
+    id: 'journal',
+    name: 'Naturalist Field Journal',
+    shortName: 'Field Journal',
+    description: 'Audubon-inspired featured visitor portrait (16-shade dithered on e-ink) with mini dial and full-column 24h sparklines.',
+  },
+  {
+    id: 'ridgeline',
+    name: 'Annual Seasonal Ridgeline',
+    shortName: 'Year Ridgeline',
+    description: 'Rolling 12-month Joyplot calendar (normalized to each species\' own peak) cascading by seasonal peak.',
+  },
+  {
     id: 'orbital',
     name: '24-Hour Orbital Soundscape',
     shortName: 'Orbital Clock',
@@ -37,18 +49,6 @@ const VIEW_META = [
     name: 'Dawn-to-Dusk Species Matrix',
     shortName: 'Species Matrix',
     description: 'Full-width 24-hour bubble heatmap showing exact dawn chorus & nocturnal handoffs across species.',
-  },
-  {
-    id: 'journal',
-    name: 'Naturalist Field Journal',
-    shortName: 'Field Journal',
-    description: 'Audubon-inspired featured visitor portrait (16-shade dithered on e-ink) with mini dial and full-column 24h sparklines.',
-  },
-  {
-    id: 'ridgeline',
-    name: 'Annual Seasonal Ridgeline',
-    shortName: 'Year Ridgeline',
-    description: 'Rolling 12-month Joyplot calendar (normalized to each species\' own peak) cascading by seasonal peak.',
   },
   {
     id: 'streamgraph',
@@ -125,6 +125,7 @@ async function renderForConfig(config = {}, options = {}) {
             periodHours: config.periodHours || 24,
             classification: config.classification || 'all',
             minConfidence: config.minConfidence,
+            minProbability: config.minProbability,
             forceRefresh: Boolean(options.forceRefresh),
           })),
     options.lifeListIndex !== undefined

@@ -74,7 +74,7 @@ async function graphqlRequest(query, variables = {}) {
   return json.data || {};
 }
 
-function buildSnapshotQuery(stationIds, useConfidenceFilter = false) {
+function buildSnapshotQuery(stationIds, useConfidenceFilter = false, useProbabilityFilter = false) {
   const stationAliases = stationIds
     .map(
       (id, idx) => `
@@ -110,8 +110,18 @@ function buildSnapshotQuery(stationIds, useConfidenceFilter = false) {
     )
     .join('\n');
 
-  const confArgDecl = useConfidenceFilter ? '\n      $minConfidence: Float' : '';
-  const confArgUse = useConfidenceFilter ? ', confidenceGte: $minConfidence, probabilityGte: 0.0' : '';
+  const filterDecls = [];
+  const filterUses = [];
+  if (useConfidenceFilter) {
+    filterDecls.push('$minConfidence: Float');
+    filterUses.push('confidenceGte: $minConfidence');
+  }
+  if (useConfidenceFilter || useProbabilityFilter) {
+    filterDecls.push('$minProbability: Float');
+    filterUses.push('probabilityGte: $minProbability');
+  }
+  const confArgDecl = filterDecls.length ? `\n      ${filterDecls.join('\n      ')}` : '';
+  const confArgUse = filterUses.length ? `, ${filterUses.join(', ')}` : '';
 
   return `
     query BirdWeatherSnapshot(
@@ -200,9 +210,10 @@ function buildSnapshotFromGraphql(rawData, opts) {
     periodHours = 24,
     classification = 'all',
     minConfidence = 0,
+    minProbability = 0,
     now = new Date(),
   } = opts;
-  const hasCustomConfidence = Number(minConfidence) > 0;
+  const hasCustomFilter = Number(minConfidence) > 0 || Number(minProbability) > 0;
 
   const stations = [];
   for (let i = 0; i < stationIds.length; i++) {
@@ -308,9 +319,9 @@ function buildSnapshotFromGraphql(rawData, opts) {
     return speciesMap.get(id);
   }
 
-  // When a custom confidence threshold is active, derive species & counts strictly from
-  // confidence-filtered timeOfDayDetectionCounts (topSpecies ignores confidenceGte).
-  if (!hasCustomConfidence) {
+  // When a custom confidence or probability threshold is active, derive species & counts strictly from
+  // filtered timeOfDayDetectionCounts (topSpecies ignores confidenceGte/probabilityGte).
+  if (!hasCustomFilter) {
     for (const row of rawData.topSpecies || []) {
       const entry = ensureSpecies(row.species, row.speciesId);
       if (entry) {
@@ -331,7 +342,7 @@ function buildSnapshotFromGraphql(rawData, opts) {
         binSum += cnt;
       }
     }
-    if (hasCustomConfidence) {
+    if (hasCustomFilter) {
       entry.count = binSum;
     } else if (entry.count === 0 && binSum > 0) {
       entry.count = binSum;
@@ -547,11 +558,11 @@ function buildSnapshotFromGraphql(rawData, opts) {
   }
 
   const totalDetections =
-    !hasCustomConfidence && classification === 'all' && rawData.counts?.detections != null
+    !hasCustomFilter && classification === 'all' && rawData.counts?.detections != null
       ? Number(rawData.counts.detections)
       : totalFilteredDetections;
   const totalSpecies =
-    !hasCustomConfidence && classification === 'all' && rawData.counts?.species != null
+    !hasCustomFilter && classification === 'all' && rawData.counts?.species != null
       ? Math.max(Number(rawData.counts.species), speciesList.length)
       : speciesList.length;
 
@@ -570,6 +581,7 @@ function buildSnapshotFromGraphql(rawData, opts) {
     periodHours,
     classification,
     minConfidence: Number(minConfidence) || 0,
+    minProbability: Number(minProbability) || 0,
     yardMode: 'highlight',
     allTime: {
       detections: allTimeTotalDetections,
@@ -752,9 +764,11 @@ async function fetchBirdWeatherSnapshot(options = {}) {
   const classification = options.classification || 'all';
   const rawConf = Number(options.minConfidence);
   const minConfidence = Number.isFinite(rawConf) && rawConf > 0 ? Math.min(0.95, rawConf > 1 ? rawConf / 100 : rawConf) : 0;
+  const rawProb = Number(options.minProbability);
+  const minProbability = Number.isFinite(rawProb) && rawProb > 0 ? Math.min(0.95, rawProb > 1 ? rawProb / 100 : rawProb) : 0;
   const forceRefresh = Boolean(options.forceRefresh);
 
-  const cacheKey = `${stationIds.join(',')}|${periodHours}|${classification}|${minConfidence.toFixed(2)}`;
+  const cacheKey = `${stationIds.join(',')}|${periodHours}|${classification}|${minConfidence.toFixed(2)}|${minProbability.toFixed(2)}`;
   const cached = snapshotCache.get(cacheKey);
   const nowMs = Date.now();
   if (!forceRefresh && cached && nowMs - cached.ts < DEFAULT_CACHE_TTL_MS) {
@@ -763,13 +777,15 @@ async function fetchBirdWeatherSnapshot(options = {}) {
 
   const tomorrow = new Date(nowMs + 2 * 86400000).toISOString().slice(0, 10);
   const useConf = minConfidence > 0;
-  const query = buildSnapshotQuery(stationIds, useConf);
+  const useProb = minProbability > 0;
+  const query = buildSnapshotQuery(stationIds, useConf, useProb);
   const variables = {
     stationIds,
     period: periodInputFromHours(periodHours),
     monthPeriod: { count: 30, unit: 'day' },
     allTimePeriod: { from: '2020-01-01', to: tomorrow },
     ...(useConf ? { minConfidence } : {}),
+    ...(useConf || useProb ? { minProbability } : {}),
   };
 
   try {
@@ -779,6 +795,7 @@ async function fetchBirdWeatherSnapshot(options = {}) {
       periodHours,
       classification,
       minConfidence,
+      minProbability,
       now: new Date(),
     });
     snapshotCache.set(cacheKey, { ts: nowMs, data: snapshot });
@@ -1194,6 +1211,7 @@ async function fetchAnnualSnapshot(options = {}) {
 module.exports = {
   GRAPHQL_URL,
   periodInputFromHours,
+  buildSnapshotQuery,
   isBatSpecies,
   isAvianSpecies,
   classifySpeciesBucket,

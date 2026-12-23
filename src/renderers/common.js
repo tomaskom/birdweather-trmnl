@@ -376,6 +376,10 @@ function drawHeader(ctx, snapshot, config, palette, viewSubtitle) {
     snapshot.minConfidence && snapshot.minConfidence > 0.5
       ? ` · Conf ≥ ${Math.round(snapshot.minConfidence * 100)}%`
       : '';
+  const probStr =
+    snapshot.minProbability && snapshot.minProbability > 0
+      ? ` · Prob ≥ ${Math.round(snapshot.minProbability * 100)}%`
+      : '';
   const yardStr =
     snapshot.yardMode === 'rare_only'
       ? snapshot.lifeListConnected
@@ -388,7 +392,7 @@ function drawHeader(ctx, snapshot, config, palette, viewSubtitle) {
         : snapshot.allTime?.species
           ? ` · ${snapshot.allTime.species} all-time yard species`
           : '';
-  const sub = `${viewSubtitle}  ·  ${periodStr}${classStr}${confStr}${yardStr}`;
+  const sub = `${viewSubtitle}  ·  ${periodStr}${classStr}${confStr}${probStr}${yardStr}`;
   ctx.fillText(sub, padX, 88);
 
   // Right side: Headline metrics & timestamp

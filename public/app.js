@@ -9,6 +9,7 @@
     renderMode: 'color', // 'color' | 'eink' | 'compare'
     layout: 'gallery',   // 'gallery' | 'spotlight'
     dirty: false,
+    savedFingerprint: null,
     cacheBust: Date.now(),
     snapshot: null,
   };
@@ -22,12 +23,13 @@
     inputClassification: document.getElementById('input-classification'),
     inputYardMode: document.getElementById('input-yard-mode'),
     inputAnnualCast: document.getElementById('input-annual-cast'),
-    inputOrientation: document.getElementById('input-orientation'),
     inputTempUnit: document.getElementById('input-temp-unit'),
     inputMaxSpecies: document.getElementById('input-max-species'),
     maxSpeciesVal: document.getElementById('max-species-val'),
     inputMinConfidence: document.getElementById('input-min-confidence'),
     minConfidenceVal: document.getElementById('min-confidence-val'),
+    inputMinProbability: document.getElementById('input-min-probability'),
+    minProbabilityVal: document.getElementById('min-probability-val'),
     inputShowSensors: document.getElementById('input-show-sensors'),
     inputRefreshRate: document.getElementById('input-refresh-rate'),
     btnSave: document.getElementById('btn-save'),
@@ -56,8 +58,37 @@
 
   function setDirty(flag) {
     state.dirty = flag;
-    els.btnSave.textContent = flag ? 'Save Profile •' : 'Save Profile';
+    els.btnSave.textContent = flag ? 'Save Profile' : 'Saved';
     els.btnSave.classList.toggle('dirty', flag);
+    els.btnSave.disabled = !flag;
+  }
+
+  function getComparableConfigJson() {
+    const cfg = getFormConfig();
+    return JSON.stringify({
+      id: cfg.id,
+      name: cfg.name,
+      stationIds: cfg.stationIds,
+      view: cfg.view,
+      periodHours: cfg.periodHours,
+      classification: cfg.classification,
+      yardMode: cfg.yardMode,
+      annualCast: cfg.annualCast,
+      tempUnit: cfg.tempUnit,
+      maxSpecies: cfg.maxSpecies,
+      minConfidence: cfg.minConfidence,
+      minProbability: cfg.minProbability,
+      showSensors: cfg.showSensors,
+      refreshRateSec: cfg.refreshRateSec,
+    });
+  }
+
+  function syncDirtyState() {
+    if (state.savedFingerprint === null) {
+      setDirty(true);
+      return;
+    }
+    setDirty(getComparableConfigJson() !== state.savedFingerprint);
   }
 
   function getFormConfig() {
@@ -77,10 +108,11 @@
       classification: els.inputClassification.value,
       yardMode: els.inputYardMode.value,
       annualCast: els.inputAnnualCast.value,
-      dialOrientation: els.inputOrientation.value,
+      dialOrientation: 'noon_top',
       tempUnit: els.inputTempUnit.value,
       maxSpecies: Number(els.inputMaxSpecies.value) || 24,
       minConfidence: (Number(els.inputMinConfidence.value) || 50) / 100,
+      minProbability: (Number(els.inputMinProbability.value) || 0) / 100,
       showSensors: els.inputShowSensors.checked,
       refreshRateSec: Number(els.inputRefreshRate.value) || 900,
     };
@@ -95,6 +127,7 @@
       periodHours: String(cfg.periodHours),
       maxSpecies: String(cfg.maxSpecies),
       minConfidence: String(cfg.minConfidence),
+      minProbability: String(cfg.minProbability),
       classification: cfg.classification,
       yardMode: cfg.yardMode,
       annualCast: cfg.annualCast,
@@ -138,15 +171,18 @@
     els.inputClassification.value = profile.classification || 'all';
     els.inputYardMode.value = profile.yardMode || 'highlight';
     els.inputAnnualCast.value = profile.annualCast || 'balanced';
-    els.inputOrientation.value = profile.dialOrientation || 'noon_top';
     els.inputTempUnit.value = profile.tempUnit || 'F';
     els.inputMaxSpecies.value = String(profile.maxSpecies || 24);
     els.maxSpeciesVal.textContent = String(profile.maxSpecies || 24);
     const confPct = Math.round(((profile.minConfidence ?? 0.7) > 1 ? profile.minConfidence : (profile.minConfidence ?? 0.7) * 100));
     els.inputMinConfidence.value = String(Math.max(50, Math.min(95, confPct)));
     els.minConfidenceVal.textContent = `${els.inputMinConfidence.value}%`;
+    const probPct = Math.round(((profile.minProbability ?? 0) > 1 ? profile.minProbability : (profile.minProbability ?? 0) * 100));
+    els.inputMinProbability.value = String(Math.max(0, Math.min(95, probPct)));
+    els.minProbabilityVal.textContent = `${els.inputMinProbability.value}%`;
     els.inputShowSensors.checked = profile.showSensors !== false;
     els.inputRefreshRate.value = String(profile.refreshRateSec || 900);
+    state.savedFingerprint = getComparableConfigJson();
     setDirty(false);
     updateEndpointUrls();
   }
@@ -236,6 +272,7 @@
       periodHours: String(cfg.periodHours),
       classification: cfg.classification,
       minConfidence: String(cfg.minConfidence),
+      minProbability: String(cfg.minProbability),
       yardMode: cfg.yardMode,
     });
     if (forceRefresh) qs.set('refresh', '1');
@@ -336,7 +373,7 @@
 
     head.querySelector('[data-action="pick"]').addEventListener('click', () => {
       els.inputView.value = viewMeta.id;
-      setDirty(true);
+      syncDirtyState();
       renderStage();
       showToast(`Selected "${viewMeta.shortName}" — click Save Profile to lock for TRMNL X`);
     });
@@ -353,6 +390,7 @@
     els.inputView.value = viewId;
     state.layout = 'spotlight';
     updateSegmentedUI(els.layoutToggle, 'layout', 'spotlight');
+    syncDirtyState();
     renderStage();
   }
 
@@ -378,7 +416,7 @@
         if (v.id === els.inputView.value) b.classList.add('active');
         b.addEventListener('click', () => {
           els.inputView.value = v.id;
-          setDirty(true);
+          syncDirtyState();
           renderStage();
         });
         tabs.appendChild(b);
@@ -442,36 +480,44 @@
     ];
     dataInputs.forEach((el) => {
       el.addEventListener('change', () => {
-        setDirty(true);
+        syncDirtyState();
         scheduleRefresh(true);
       });
     });
+
+    els.inputStations.addEventListener('input', syncDirtyState);
+    els.inputName.addEventListener('input', syncDirtyState);
 
     const styleInputs = [
       els.inputName,
       els.inputView,
       els.inputAnnualCast,
-      els.inputOrientation,
       els.inputTempUnit,
       els.inputShowSensors,
       els.inputRefreshRate,
     ];
     styleInputs.forEach((el) => {
       el.addEventListener('change', () => {
-        setDirty(true);
+        syncDirtyState();
         scheduleRefresh(false);
       });
     });
 
     els.inputMaxSpecies.addEventListener('input', () => {
       els.maxSpeciesVal.textContent = els.inputMaxSpecies.value;
-      setDirty(true);
+      syncDirtyState();
       scheduleRefresh(false);
     });
 
     els.inputMinConfidence.addEventListener('input', () => {
       els.minConfidenceVal.textContent = `${els.inputMinConfidence.value}%`;
-      setDirty(true);
+      syncDirtyState();
+      scheduleRefresh(true);
+    });
+
+    els.inputMinProbability.addEventListener('input', () => {
+      els.minProbabilityVal.textContent = `${els.inputMinProbability.value}%`;
+      syncDirtyState();
       scheduleRefresh(true);
     });
 
@@ -489,6 +535,7 @@
       if (!clean) return;
       state.currentProfileId = clean;
       els.inputName.value = slug.trim();
+      state.savedFingerprint = null;
       setDirty(true);
       updateEndpointUrls();
       showToast(`Editing new profile "${clean}" — click Save Profile to store`);

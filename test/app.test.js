@@ -8,11 +8,11 @@ const path = require('path');
 
 const { encode4BitGrayscalePng, quantize4Bit } = require('../src/png4bit');
 const { computeSolarTimes, formatDecimalHour } = require('../src/solar');
-const { Store, normalizeStationIds, extractStationId } = require('../src/store');
-const { buildSnapshotFromGraphql, buildAnnualSnapshotFromGraphql, selectAnnualSpecies, applyYardModeToSnapshot, isBatSpecies } = require('../src/birdweather');
+const { Store, DEFAULT_PROFILES, normalizeStationIds, extractStationId, normalizeProfile } = require('../src/store');
+const { buildSnapshotQuery, buildSnapshotFromGraphql, buildAnnualSnapshotFromGraphql, selectAnnualSpecies, applyYardModeToSnapshot, isBatSpecies } = require('../src/birdweather');
 const { buildCompactLifeListIndex } = require('../src/meApi');
 const { renderSnapshotToPng, WIDTH, HEIGHT } = require('../src/renderers');
-const { createApp } = require('../src/server');
+const { createApp, parseConfigFromQuery } = require('../src/server');
 
 function makeSampleRawGraphql() {
   return {
@@ -184,8 +184,62 @@ test('buildSnapshotFromGraphql detects Yard Lifers, Yard Rare, bats, and 48 half
     minConfidence: 0.75,
   });
   assert.equal(confSnap.minConfidence, 0.75);
+  assert.equal(confSnap.minProbability, 0);
   assert.equal(confSnap.totals.species, 2);
   assert.equal(confSnap.totals.detections, 220);
+
+  // When minProbability > 0 (even with minConfidence = 0), derive counts from filtered bins
+  const probFilteredSnap = buildSnapshotFromGraphql(filteredRaw, {
+    stationIds: ['7795'],
+    periodHours: 24,
+    minConfidence: 0,
+    minProbability: 0.15,
+  });
+  assert.equal(probFilteredSnap.minProbability, 0.15);
+  assert.equal(probFilteredSnap.totals.species, 2);
+  assert.equal(probFilteredSnap.totals.detections, 220);
+
+  // GraphQL query builder emits probabilityGte when confidence and/or probability filtering is active
+  const qBoth = buildSnapshotQuery(['7795'], true, true);
+  assert.ok(qBoth.includes('confidenceGte: $minConfidence'));
+  assert.ok(qBoth.includes('probabilityGte: $minProbability'));
+  const qProbOnly = buildSnapshotQuery(['7795'], false, true);
+  assert.ok(!qProbOnly.includes('confidenceGte'));
+  assert.ok(qProbOnly.includes('probabilityGte: $minProbability'));
+});
+
+test('dialOrientation is always noon_top and minProbability normalizes cleanly', () => {
+  assert.equal(DEFAULT_PROFILES['bella-rose'].dialOrientation, 'noon_top');
+  assert.equal(DEFAULT_PROFILES['bella-rose'].minProbability, 0);
+
+  const norm = normalizeProfile('bella-rose', {
+    stationIds: ['31818'],
+    dialOrientation: 'midnight_top',
+    minProbability: 15,
+  });
+  assert.equal(norm.dialOrientation, 'noon_top');
+  assert.equal(norm.minProbability, 0.15);
+
+  const parsed = parseConfigFromQuery({ dialOrientation: 'midnight_top', minProbability: '0.25' });
+  assert.equal(parsed.dialOrientation, 'noon_top');
+  assert.equal(parsed.minProbability, 0.25);
+
+  // Even legacy saved profiles on disk with midnight_top normalize to noon_top when read
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'bw-orient-test-'));
+  try {
+    fs.writeFileSync(
+      path.join(tmpDir, 'profiles.json'),
+      JSON.stringify({
+        'bella-rose': { id: 'bella-rose', name: 'Bella Rose', stationIds: ['31818'], dialOrientation: 'midnight_top' },
+      })
+    );
+    const store = new Store(tmpDir);
+    assert.equal(store.getProfile('bella-rose').dialOrientation, 'noon_top');
+    assert.equal(store.getProfile('bella-rose').minProbability, 0);
+    assert.equal(store.listProfiles()[0].dialOrientation, 'noon_top');
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
 });
 
 test('applyYardModeToSnapshot supports highlight, prioritize, rare_only, and off modes', () => {

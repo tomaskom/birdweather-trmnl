@@ -32,10 +32,11 @@ function parseConfigFromQuery(query = {}, baseProfile = {}) {
   if (query.periodHours != null) merged.periodHours = Number(query.periodHours);
   if (query.maxSpecies != null) merged.maxSpecies = Number(query.maxSpecies);
   if (query.minConfidence != null) merged.minConfidence = Number(query.minConfidence);
+  if (query.minProbability != null) merged.minProbability = Number(query.minProbability);
   if (query.classification) merged.classification = String(query.classification);
   if (query.yardMode) merged.yardMode = String(query.yardMode);
   if (query.annualCast) merged.annualCast = String(query.annualCast);
-  if (query.dialOrientation) merged.dialOrientation = String(query.dialOrientation);
+  merged.dialOrientation = 'noon_top';
   if (query.tempUnit) merged.tempUnit = String(query.tempUnit).toUpperCase();
   if (query.showSensors != null) merged.showSensors = query.showSensors !== 'false' && query.showSensors !== '0';
   if (query.refreshRateSec != null) merged.refreshRateSec = Number(query.refreshRateSec);
@@ -115,6 +116,7 @@ function createApp(store = new Store(), deps = {}) {
         periodHours: config.periodHours,
         classification: config.classification,
         minConfidence: config.minConfidence,
+        minProbability: config.minProbability,
         forceRefresh,
       }),
       fetchLifeListFn({ forceRefresh }),
@@ -198,6 +200,7 @@ function createApp(store = new Store(), deps = {}) {
         periodHours: String(config.periodHours),
         maxSpecies: String(config.maxSpecies),
         minConfidence: String(config.minConfidence),
+        minProbability: String(config.minProbability),
         classification: config.classification,
         yardMode: config.yardMode,
         annualCast: config.annualCast,

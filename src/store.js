@@ -13,6 +13,7 @@ const DEFAULT_PROFILES = {
     periodHours: 24,
     maxSpecies: 24,
     minConfidence: 0.7,
+    minProbability: 0,
     classification: 'all',
     yardMode: 'highlight',
     annualCast: 'balanced',
@@ -33,10 +34,11 @@ const DEFAULT_PROFILES = {
     periodHours: 24,
     maxSpecies: 24,
     minConfidence: 0.7,
+    minProbability: 0,
     classification: 'all',
     yardMode: 'highlight',
     annualCast: 'balanced',
-    dialOrientation: 'midnight_top',
+    dialOrientation: 'noon_top',
     tempUnit: 'F',
     showSensors: true,
     refreshRateSec: 900,
@@ -53,6 +55,7 @@ const DEFAULT_PROFILES = {
     periodHours: 24,
     maxSpecies: 24,
     minConfidence: 0.7,
+    minProbability: 0,
     classification: 'all',
     yardMode: 'highlight',
     annualCast: 'balanced',
@@ -110,7 +113,6 @@ function normalizeProfile(id, raw = {}) {
   const validClasses = ['all', 'avian', 'non_avian'];
   const validYardModes = ['highlight', 'prioritize', 'rare_only', 'off'];
   const validAnnualCasts = ['balanced', 'seasonal', 'volume'];
-  const validOrientations = ['noon_top', 'midnight_top'];
 
   return {
     id: cleanId || 'delaveaga',
@@ -127,10 +129,17 @@ function normalizeProfile(id, raw = {}) {
       const norm = n > 1 ? n / 100 : n;
       return Math.max(0, Math.min(0.95, Math.round(norm * 100) / 100));
     })(),
+    minProbability: (() => {
+      const n = Number(raw.minProbability);
+      if (!Number.isFinite(n) || n <= 0) return 0;
+      // Accept either 0..1 (e.g. 0.15) or 1..95 percentage
+      const norm = n > 1 ? n / 100 : n;
+      return Math.max(0, Math.min(0.95, Math.round(norm * 100) / 100));
+    })(),
     classification: validClasses.includes(raw.classification) ? raw.classification : 'all',
     yardMode: validYardModes.includes(raw.yardMode) ? raw.yardMode : 'highlight',
     annualCast: validAnnualCasts.includes(raw.annualCast) ? raw.annualCast : 'balanced',
-    dialOrientation: validOrientations.includes(raw.dialOrientation) ? raw.dialOrientation : 'noon_top',
+    dialOrientation: 'noon_top',
     tempUnit: raw.tempUnit === 'C' ? 'C' : 'F',
     showSensors: raw.showSensors !== false && raw.showSensors !== 'false',
     refreshRateSec: Math.max(60, Math.min(86400, Number(raw.refreshRateSec) || 900)),
@@ -175,12 +184,22 @@ class Store {
 
   listProfiles() {
     const all = this._readJson(this.profilesPath, DEFAULT_PROFILES);
-    return Object.values(all);
+    return Object.values(all).map((p) => ({
+      ...p,
+      minProbability: Number.isFinite(Number(p.minProbability)) ? Number(p.minProbability) : 0,
+      dialOrientation: 'noon_top',
+    }));
   }
 
   getProfile(id) {
     const all = this._readJson(this.profilesPath, DEFAULT_PROFILES);
-    return all[id] || null;
+    const p = all[id];
+    if (!p) return null;
+    return {
+      ...p,
+      minProbability: Number.isFinite(Number(p.minProbability)) ? Number(p.minProbability) : 0,
+      dialOrientation: 'noon_top',
+    };
   }
 
   saveProfile(id, data) {

@@ -31,7 +31,7 @@ const { formatDecimalHour } = require('../solar');
  */
 async function renderJournalView(snapshot, config = {}, assets = {}) {
   const mode = config.mode === 'color' ? 'color' : 'eink';
-  const orientation = config.dialOrientation || 'noon_top';
+  const orientation = 'noon_top';
   const palette = getPalette(mode);
   const { canvas, ctx } = createBaseCanvas(palette);
   const ditherRegions = [];

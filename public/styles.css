@@ -245,16 +245,27 @@ body {
 
 .btn-primary {
   flex: 1;
-  background: var(--accent);
-  color: #fff;
+  background: #e3e2dd;
+  border-color: #ceccc5;
+  color: #6b736f;
+  cursor: default;
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease;
 }
 
-.btn-primary:hover {
-  background: var(--accent-hover);
+.btn-primary:hover:not(:disabled) {
+  background: #d8d6d0;
 }
 
 .btn-primary.dirty {
-  background: var(--warm);
+  background: #1f7a4c;
+  border-color: #1f7a4c;
+  color: #fff;
+  cursor: pointer;
+}
+
+.btn-primary.dirty:hover:not(:disabled) {
+  background: #18623d;
+  border-color: #18623d;
 }
 
 .btn-secondary {

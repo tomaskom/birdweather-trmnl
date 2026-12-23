@@ -4,7 +4,7 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>BirdWeather · TRMNL X Visual Workbench</title>
-  <link rel="stylesheet" href="/styles.css?v=3">
+  <link rel="stylesheet" href="/styles.css?v=4">
 </head>
 <body>
   <header class="topbar">
@@ -88,11 +88,11 @@
         <label class="field">
           <span>Active View (for Spotlight &amp; TRMNL X)</span>
           <select id="input-view">
-            <option value="orbital">1 · 24-Hour Orbital Soundscape</option>
-            <option value="rose">2 · 24-Hour Acoustic Rose</option>
-            <option value="matrix">3 · Dawn-to-Dusk Species Matrix</option>
-            <option value="journal">4 · Naturalist Field Journal</option>
-            <option value="ridgeline">5 · Annual Seasonal Ridgeline (12m)</option>
+            <option value="journal">1 · Naturalist Field Journal</option>
+            <option value="ridgeline">2 · Annual Seasonal Ridgeline (12m)</option>
+            <option value="orbital">3 · 24-Hour Orbital Soundscape</option>
+            <option value="rose">4 · 24-Hour Acoustic Rose</option>
+            <option value="matrix">5 · Dawn-to-Dusk Species Matrix</option>
             <option value="streamgraph">6 · Annual Acoustic River (12m)</option>
           </select>
         </label>
@@ -127,28 +127,16 @@
           </select>
         </label>
 
-        <div class="field-row">
-          <label class="field">
-            <span>24h Clock Top</span>
-            <select id="input-orientation">
-              <option value="noon_top">Noon Top (Daylight)</option>
-              <option value="midnight_top">Midnight Top (Bats)</option>
-            </select>
-          </label>
-
-          <label class="field">
-            <span>Temperature</span>
-            <select id="input-temp-unit">
-              <option value="F">°F (Fahrenheit)</option>
-              <option value="C">°C (Celsius)</option>
-            </select>
-          </label>
-        </div>
-
         <label class="field">
           <span>Min Confidence: <strong id="min-confidence-val">70%</strong></span>
           <input type="range" id="input-min-confidence" min="50" max="95" step="5" value="70">
           <small>Weeds out low-confidence BirdNET false positives (50% = station default).</small>
+        </label>
+
+        <label class="field">
+          <span>Min Probability: <strong id="min-probability-val">0%</strong></span>
+          <input type="range" id="input-min-probability" min="0" max="95" step="1" value="0">
+          <small>Filters detections by local seasonal species probability (0% = allow all rarities).</small>
         </label>
 
         <label class="field">
@@ -161,18 +149,28 @@
           <span>Show PUC environmental sensor footer</span>
         </label>
 
-        <label class="field">
-          <span>TRMNL X Refresh Cadence</span>
-          <select id="input-refresh-rate">
-            <option value="300">Every 5 minutes</option>
-            <option value="900" selected>Every 15 minutes</option>
-            <option value="1800">Every 30 minutes</option>
-            <option value="3600">Every 1 hour</option>
-          </select>
-        </label>
+        <div class="field-row">
+          <label class="field">
+            <span>Temperature</span>
+            <select id="input-temp-unit">
+              <option value="F">°F (Fahrenheit)</option>
+              <option value="C">°C (Celsius)</option>
+            </select>
+          </label>
+
+          <label class="field">
+            <span>TRMNL X Refresh</span>
+            <select id="input-refresh-rate">
+              <option value="300">Every 5 minutes</option>
+              <option value="900" selected>Every 15 minutes</option>
+              <option value="1800">Every 30 minutes</option>
+              <option value="3600">Every 1 hour</option>
+            </select>
+          </label>
+        </div>
 
         <div class="actions">
-          <button type="button" id="btn-save" class="btn btn-primary">Save Profile</button>
+          <button type="button" id="btn-save" class="btn btn-primary" disabled>Saved</button>
           <button type="button" id="btn-delete" class="btn btn-danger" title="Delete profile">Delete</button>
         </div>
       </section>
@@ -211,6 +209,6 @@
   </main>
 
   <div id="toast" class="toast hidden"></div>
-  <script src="/app.js?v=5"></script>
+  <script src="/app.js?v=7"></script>
 </body>
 </html>
